@@ -49,7 +49,8 @@ The branch `main` works as a source too. The car then builds the app itself, whi
 | Turn card | on, off |
 | Rev limit while the oil is cold | on, off |
 | Room for BMW's messages | on, off |
-| Fuel tank | 83, 80, 69, 60 liters |
+
+The line under the range counts from 83 liters, the tank of the X5 xDrive40i, because the car sends only how many liters are left. For a car with another tank, change `TANK` in [model.js](apps/meridian_cluster/model.js).
 
 ## On a computer
 
@@ -65,7 +66,7 @@ Then open http://localhost:8078. The buttons choose drives, events, modes and se
 node bench/test.js
 ```
 
-Runs every check: all settings, a phone that comes and goes, calls, lost signals, crashes, another theme. It takes about ten minutes. A word after it picks the checks whose name has that word.
+Runs every check: all settings, the app's own page, a phone that comes and goes, calls, lost signals, crashes, another theme. It takes about ten minutes. A word after it picks the checks whose name has that word.
 
 ```bash
 node bench/drive.js 20

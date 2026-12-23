@@ -53,7 +53,7 @@ if (process.env.REAL_SERVICE) {
 }
 
 /* ---------- the app ---------- */
-let app = null, appState = 'stopped', settings = null, soft = null, load = null, gone = [], noScreens = false, wasOn = 0, node = '';
+let app = null, appState = 'stopped', settings = null, soft = null, said = {}, load = null, gone = [], noScreens = false, wasOn = 0, node = '';
 function build() {
   const r = spawnSync('python3', ['kit/tools/build.py', '--preview-only', ID], { cwd: ROOT, encoding: 'utf8' });
   fs.rmSync(path.join(ROOT, 'kit', 'tools', '__pycache__'), { recursive: true, force: true });
@@ -64,11 +64,11 @@ function start() {
   if (app) return;
   const env = Object.assign({}, process.env, { HUD_CLUSTER_SOCKET: SOCKET, MERIDIAN_COVERS: COVERS, MERIDIAN_MAP_STATUS: MAPFILE, MGU_PANIC_DIR: TMP, REAL_SERVICE: '', BMW_GONE: gone.join(','), NO_SCREENS: noScreens ? '1' : '' });
   const p = fork(path.join(__dirname, 'run-app.js'), [path.join(ROOT, 'dist', ID), path.join(TMP, 'data')], { cwd: TMP, env, execPath: process.env.APP_NODE || process.execPath, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], execArgv: process.env.BENCH_GC ? ['--expose-gc'] : [] });
-  app = p; appState = 'running'; wasOn = Date.now();
+  app = p; appState = 'running'; wasOn = Date.now(); said = {};
   p.on('message', (m) => {
     if (m.t === 'log') say(m.l, m.s);
     else if (m.t === 'ready') say('info', 'the app runs on Node ' + (node = m.node));
-    else if (m.t === 'query') { const v = car.query(); setTimeout(() => { if (p.connected) p.send({ t: 'reply', id: m.id, v }); }, 30); } else if (m.t === 'settings') { settings = { schema: m.schema, values: m.values }; tell('settings', settings); } else if (m.t === 'load') load = m; else if (m.t === 'soft') { soft = m.png; tell('soft', { png: m.png }); }
+    else if (m.t === 'query') { const v = car.query(); setTimeout(() => { if (p.connected) p.send({ t: 'reply', id: m.id, v }); }, 30); } else if (m.t === 'settings') { settings = { schema: m.schema, values: m.values }; tell('settings', settings); } else if (m.t === 'load') load = m; else if (m.t === 'soft') { soft = m.png; said = m.said; tell('soft', { png: m.png }); }
   });
   p.on('error', (e) => { if (e.code !== 'EPIPE' && e.code !== 'ERR_IPC_CHANNEL_CLOSED') say('error', 'the app: ' + e.message); });      // it ended while something was on its way to it
   p.on('exit', (code, sig) => { if (app === p) app = null; appState = 'ended, code ' + code + (sig ? ' ' + sig : ''); say(code ? 'error' : 'info', 'the app ' + appState); tell('app', { s: appState }); });
@@ -149,7 +149,7 @@ http.createServer(async (req, res) => {
     }
     if (p.startsWith('/px/')) { const b = render.pixels.get(Number(p.slice(4))); if (!b) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); return res.end(b); }
     if (p === '/state') return json(res, state());
-    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, mapShown: render.mapShown(), up: app ? Date.now() - wasOn : 0 });
+    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, mapShown: render.mapShown(), page: said, up: app ? Date.now() - wasOn : 0 });
     if (p === '/page.png') { res.writeHead(200, { 'content-type': TYPE.png, 'cache-control': 'no-store' }); return res.end(Buffer.from(soft || '', 'base64')); }
     if (p === '/real') { render.askReal(); await new Promise((ok) => setTimeout(ok, 300)); return json(res, real); }
     if (p === '/log') return json(res, lines.slice(-(Number(u.searchParams.get('n')) || 200)));

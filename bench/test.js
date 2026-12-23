@@ -20,7 +20,7 @@ const call = (method, p, o) => new Promise((ok, no) => {
 });
 const car = (o) => call('POST', '/car', o), cr = (o) => call('POST', '/cr', o), app = (o) => call('POST', '/app', o), set = (o) => app({ set: o });
 const still = (o) => car({ still: Object.assign({ kmh: 45, rpm: 1650 }, o) });
-const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.shown = r.mapShown; see.stats = r.stats; see.refused = r.refused; return see; };
+const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.mapShown; see.stats = r.stats; see.refused = r.refused; return see; };
 const show = (s) => { const c = Object.assign({}, s); ['alpha', 'stats', 'refused', 'app', 'moves'].forEach((k) => delete c[k]); return JSON.stringify(c); };
 
 /* waits until f holds, or says what there was instead */
@@ -29,9 +29,9 @@ async function until(what, f, ms) {
   for (;;) { s = await look(); if (f(s)) return s; if (Date.now() > end) throw new Error('never came: ' + what + '\n      ' + show(s)); await wait(90); }
 }
 async function stays(what, f, ms) { const end = Date.now() + ms; while (Date.now() < end) { const s = await look(); if (!f(s)) throw new Error('did not last: ' + what + '\n      ' + show(s)); await wait(90); } }
-/* what: { name: text | regular expression | null (not to be seen) | [text, color] } */
+/* what: { name: text | regular expression | null (not to be seen) | [text, color] }. page.<line>: the app's own page */
 const fits = (s, w) => Object.keys(w).filter((k) => {
-  const v = w[k], is = /^on\.|^dial\./.test(k) ? s[k.split('.')[0]][k.slice(k.indexOf('.') + 1)] : s[k];
+  const v = w[k], is = /^(on|dial|page)\./.test(k) ? s[k.split('.')[0]][k.slice(k.indexOf('.') + 1)] : s[k];
   if (v === null) return is !== undefined; if (Array.isArray(v) && typeof v[1] === 'string') return is !== v[0] || s.color[k] !== v[1];
   return v instanceof RegExp ? !v.test(String(is)) : typeof v === 'function' ? !v(is) : JSON.stringify(is) !== JSON.stringify(v);
 });
@@ -81,7 +81,17 @@ test('settings: only in Sport, only outside Sport', async () => {
   await still({ mode: 'COMFORT' }); await set({ modes: 'sport' }); await reads(NOTHING); await still({ mode: 'SPORT_DYNAMIC' }); await reads(DRIVE); await set({ modes: 'calm' }); await reads(NOTHING); await still({ mode: 'ECOPRO' }); await reads(DRIVE);
   await still({ mode: 'SPORT_DYNAMIC' }); await reads(NOTHING); await set({ modes: 'all' }); await reads(DRIVE);
 });
-test('settings: another tank', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'] }); await set({ tank: '60' }); await reads({ range: ['312 mi', 'ink'] }); });
+
+/* ---------- the app's own page ---------- */
+test('page: the phone’s map, with the theme stopped', async () => {
+  const says = (t) => ({ 'page.Phone map': t }), OFF = 'comes with the theme';
+  await reads(says('on the cluster')); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({ theme: false, 'page.Theme': 'stopped' }, says(OFF)), 3000);
+  await stays('Maps on cluster runs all the time', (s) => s.page['Phone map'] === OFF, 8000);                  // longer than one word from it is good for
+  await cr({ map: { tool: false } }); await reads(says('Maps on cluster is not running'), 9000); await cr({ map: { tool: true } }); await reads(says(OFF), 4000);
+  await set({ autostart: 'off' }); await wait(700); await app({ restart: true }); const s = await until('the page', (x) => x.page.Theme === 'stopped', 9000);
+  if (s.page['Phone map'] !== OFF) throw new Error('the first page says: ' + s.page['Phone map']);
+  await set({ autostart: 'on' }); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({}, DRIVE, says('on the cluster')));
+});
 
 /* ---------- the engine ---------- */
 test('engine: cold, and too many revs for it', async () => {
@@ -99,6 +109,7 @@ test('speed: over the limit, and through a hundred', async () => {
   await still({ kmh: 160, limit: 0, rpm: 3000 }); await reads({ speed: '103', limit: '30' }); await still({ kmh: 0 }); await reads({ speed: '0' });
 });
 test('cruise control', async () => { await still({ cruise: 45 }); await reads({ cruise: ['45', 'green'] }); await still({ cruise: 45, cruiseOn: false }); await reads({ cruise: ['45', 'dim'] }); await still({ cruise: 0 }); await reads({ cruise: null }); });
+test('a tank that runs low', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'] }); await still({ fuel: 0.14 }); await reads({ range: ['312 mi', 'ink'] }); });
 test('ice on the road', async () => { await still({ out: 2.5 }); await reads({ outside: [/3[67]°F/.test('37°F') ? '37°F' : '36°F', 'ice'] }); await still({ out: -8 }); await reads({ outside: ['18°F', 'ice'] }); await still({ out: 21 }); await reads({ outside: ['70°F', 'ink'] }); });
 
 /* ---------- phone, map, turns ---------- */

@@ -21,8 +21,15 @@ process.on('unhandledRejection', (e) => { log.error('UNHANDLED REJECTION: ' + (e
 
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);          // Node 8 does not know { recursive }
 const { headUnit } = require('../kit/tools/hu-stub.js');
-const image = (name, cv) => { try { send({ t: 'soft', name, png: (Buffer.isBuffer(cv) ? cv : cv.png()).toString('base64') }); } catch (e) { log.warn('screen: ' + e); } return Promise.resolve(); };
+const page = { said: {}, y: null, what: '' };                    // the app's own page in words: { what a line is about: what it says }
+const image = (name, cv) => { try { send({ t: 'soft', name, png: (Buffer.isBuffer(cv) ? cv : cv.png()).toString('base64'), said: page.said }); } catch (e) { log.warn('screen: ' + e); } return Promise.resolve(); };
 const hu = headUnit(stage, { live: true, dataDir, log, image, noScreens: process.env.NO_SCREENS === '1' });
+const canvas = hu.ctx.canvas;
+hu.ctx.canvas = (w, h) => {
+  const cv = canvas(w, h); page.said = {}; page.y = null;
+  if (!cv.heard) { const text = cv.text; cv.heard = true; cv.text = (s, x, y, ...more) => { if (y === page.y) page.said[page.what] = s; else { page.y = y; page.what = s; } return text.call(cv, s, x, y, ...more); }; }      // the kit hands out the same canvas again
+  return cv;
+};
 
 /* the car's side of the signals */
 const last = {}, gone = (process.env.BMW_GONE || '').split(',').filter(Boolean), down = {}, watched = {};

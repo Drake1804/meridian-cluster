@@ -2,7 +2,7 @@
   "id": "meridian_cluster",
   "title": "Meridian",
   "description": "A map-first gauge cluster theme for the X5: the phone's map across the screen, speed and revs on two glass panels, oil and water temperature, the song and the next turn. Needs the cluster renderer and Maps on cluster.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "vendor": "custom",
   "loggingId": "OAMR",
   "iconGlyph": "M",
@@ -298,31 +298,6 @@
         [
           "off",
           "Off"
-        ]
-      ]
-    },
-    {
-      "key": "tank",
-      "label": "Fuel tank",
-      "type": "choice",
-      "default": "83",
-      "markDefault": true,
-      "options": [
-        [
-          "83",
-          "83 liters (21.9 gal)"
-        ],
-        [
-          "80",
-          "80 liters"
-        ],
-        [
-          "69",
-          "69 liters (45e, 50e)"
-        ],
-        [
-          "60",
-          "60 liters"
         ]
       ]
     }

@@ -30,12 +30,13 @@ function engine(c) {
   const map = { v: null, seen: 0, at: -1e9, asked: -1e9, busy: false };
 
   /* ---------- what Maps on cluster says about the phone's map ---------- */
-  function readMap(now) {
-    if (map.busy || now - map.asked < 900) return;
+  function readMap(now, done) {                                // done, if given, is called in any case: with news or without
+    const end = () => { map.busy = false; if (done) done(); };
+    if (map.busy || now - map.asked < 900) { if (done) done(); return; }
     map.busy = true; map.asked = now;
     fs.stat(MAP_STATUS, (e, st) => {
-      if (e || st.mtime.getTime() === map.seen) { map.busy = false; return; }                    // nobody has written it since
-      fs.readFile(MAP_STATUS, 'utf8', (e2, s) => { map.busy = false; try { if (e2) return; map.v = JSON.parse(s); map.seen = st.mtime.getTime(); map.at = mono(); } catch (e3) { /* half written: next time */ } });
+      if (e || st.mtime.getTime() === map.seen) return end();                                    // nobody has written it since
+      fs.readFile(MAP_STATUS, 'utf8', (e2, s) => { try { if (!e2) { map.v = JSON.parse(s); map.seen = st.mtime.getTime(); map.at = mono(); } } catch (e3) { /* half written: next time */ } end(); });
     });
   }
   function mapNow() {
@@ -109,6 +110,7 @@ function engine(c) {
   }
   async function draw() {
     if (!screen) return;
+    if (!theme) await new Promise((ok) => readMap(mono(), ok));                                  // the theme's tick asks while it runs
     const t = screen.theme(), cv = screen.canvas(1600, 560).clear(t.bg), ink = t.text || '#ffffff', dim = t.dim || '#8a96a8', tone = [ink, '#e5b83a', '#ff7a66'];
     cv.text('Meridian ' + (c.spec && c.spec.version || ''), 60, 72, 44, ink, { literal: true, font: 'bold' });
     rows().forEach((r, i) => { const s = r[1][0], big = s.length < 66; cv.text(r[0], 60, 146 + i * 60, 30, dim, { literal: true }); cv.text(big ? s : s.slice(0, 130), 380, 146 + i * 60, big ? 32 : 24, tone[r[1][1]], { literal: true }); });
