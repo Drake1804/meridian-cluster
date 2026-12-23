@@ -140,13 +140,14 @@ class Media {
     }
   }
 
-  /* the newest cover, unless it is the last song's. An album keeps its cover from song to song */
+  /* the newest cover, unless it is the last song's. An album keeps its cover from song to song. All files are looked at: the
+   * folder comes in no order, and the newest can be the last of hundreds */
   look() {
     if (this.looking || !this.o.dir) return;
     this.looking = true; this.lookedAt = mono(); const want = this.want, dir = this.o.dir;
     const done = (f) => { this.looking = false; if (!f || this.stopped || this.want === null || this.want.key !== want.key) return; this.take(f, want); };
     fs.readdir(dir, (e, names) => {
-      names = (e ? [] : names).filter((n) => /\.(jpe?g|png)$/i.test(n)).slice(0, 60); let left = names.length, best = null;
+      names = (e ? [] : names).filter((n) => /\.(jpe?g|png)$/i.test(n)); let left = names.length, best = null;
       if (!left) return done(null);
       names.forEach((n) => fs.stat(path.join(dir, n), (e2, st) => {
         if (!e2 && st.size > 100 && st.size < 4e6) { const t = st.mtime.getTime(); if (!best || t > best.t) best = { path: path.join(dir, n), t, id: n + '|' + t + '|' + st.size }; }

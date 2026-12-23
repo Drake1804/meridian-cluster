@@ -16,6 +16,7 @@ const { Glide, Fade, inOut, mono, clamp } = require('./motion');
 const { COLORS, mmss } = require('./model');
 const { FULL } = require('./phonemap');
 const jpeg = require('./jpeg');
+const behind = require('./backdrop');
 const S = require('./shaders');
 
 const LEAN = Math.tan(20 * Math.PI / 180);
@@ -106,6 +107,7 @@ class Theme {
     if (!o.plain) this.uniform(l, 'u_r', r);
     if (group) { if (!group.value) group.value = this.cr.value({ target: 'panel', type: 'float', v: group.rest }); this.cr.link(l.ref, 'u_a', group.value); group.layers.push(l); } else this.uniform(l, 'u_a', [1]);
     if (o.cell !== undefined) { this.cr.bind(l.ref, 'u_atlas', this.atlas); this.uniform(l, 'u_px', this.px); this.uniform(l, 'u_cell', o.cell ? this.o.atlas.cells[o.cell] : [0, 0, 0, 0]); }
+    Object.keys(o.binds || {}).forEach((k) => this.cr.bind(l.ref, k, o.binds[k]));
     if (o.cover) { this.cr.bind(l.ref, 'u_tex', this.art); this.uniform(l, 'u_px', [1 / ART[0], 1 / ART[1]]); this.uniform(l, 'u_cell', o.cover); }
     Object.keys(o.u || {}).forEach((k) => this.uniform(l, k, o.u[k]));
     Object.keys(o.links || {}).forEach((k) => this.cr.link(l.ref, k, this.D[o.links[k]].ref));
@@ -178,12 +180,14 @@ class Theme {
     this.px = [1 / A.w, 1 / A.h];
     this.atlas = cr.asset({ target: 'panel', format: 'r8', w: A.w, h: A.h, sampling: 'bilinear' }); cr.pixels(this.atlas, null, zlib.inflateRawSync(Buffer.from(A.z, 'base64')));
     this.fonts = {}; Object.keys(A.fonts).forEach((n) => { const f = A.fonts[n]; this.fonts[n] = cr.font(this.atlas, { line: f.line, glyphs: f.glyphs, kerning: f.kerning }); });
-    this.art = cr.asset({ target: 'panel', format: 'rgba8', w: ART[0], h: ART[1], sampling: 'bilinear' }); this.cover(null, false);
+    this.art = cr.asset({ target: 'panel', format: 'rgba8', w: ART[0], h: ART[1], sampling: 'bilinear' });
+    this.backs = [0, 1].map(() => cr.asset({ target: 'panel', format: 'rgba8', w: behind.W, h: behind.H, sampling: 'bilinear' })); this.backs.forEach((ref) => cr.pixels(ref, null, Buffer.alloc(behind.W * behind.H * 4)));      // a layer waits until all its pictures are there
+    this.back = { picture: null, made: null, on: false }; this.cover(null, false);
 
-    D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]);
+    D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]); D('mix', [0]);
     const g = (n, after, o) => this.group(n, after, o);
     g('back', 0); g('veil', 1375, { rest: 1 }); g('glass', 0); g('main', 1500); g('sign', 1500); g('range', 1500); g('fuel', 1500); g('cruise', 1500); g('oil', 1500); g('water', 1500); g('outside', 1500); g('flake', 1500); g('ready', 1500);
-    g('foot', 1500); g('card', 1500); g('trip', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 });
+    g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 });
     const G = this.G, Y = 595, F = 698;                      // baselines of the values: in the panels, on the foot line
 
     // black behind everything, and the map's window with soft sides
@@ -191,7 +195,8 @@ class Theme {
     E(G.veil, S.VEIL, MAP, { z: 1 });
     this.shade = sides(MAP).map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_ax: s[1] } }));
 
-    // no map: what plays, large in the middle
+    // no map: what plays, large in the middle, and its cover behind it
+    this.scene = E(G.scene, S.BACKDROP, MAP, { z: 3, binds: { u_one: this.backs[0], u_two: this.backs[1] }, links: { u_mix: 'mix', u_pause: 'pause' } });
     this.quiet = {
       cover: E(G.quiet, S.COVER, [607, 168, 226, 226], { z: 5, cover: COVER.big, u: { u_rad: [10] }, links: { u_pause: 'pause' } }),
       phone: E(G.quiet, S.CALL, [634, 195, 172, 172], { z: 5, time: true, on: false, cell: 'phone84', u: { u_rad: [84], u_out: [84], u_ring: [0] } }),
@@ -359,8 +364,9 @@ class Theme {
     if (V.message && !this.hole && now - this.messageAt > 280) { this.hole = true; this.cr.cutout('panel', MESSAGE, 1); }
     const who = V.call || V.song, foot = !!(V.map && who && !V.message), quiet = !!(!V.map && who), card = foot && V.card;
     this.fade(G.foot, foot ? 1 : 0, moving ? 825 : 350, moving && V.map ? 275 : 0); this.fade(G.quiet, quiet ? 1 : 0, moving ? 550 : 350, late);
+    this.backdrop(quiet && !V.call, moving ? 550 : 700, late);
     this.fade(G.trip, !V.map && !V.message ? 1 : 0, moving ? 550 : 350, late);
-    if (V.hint) this.write(this.hint, L.put('a27', V.hint)); this.fade(G.hint, V.hint ? 1 : 0, 550, late);
+    if (V.hint) { this.write(this.hint, L.put('a27', V.hint)); this.tint(this.hint, this.back.on ? C.soft : C.dim); } this.fade(G.hint, V.hint ? 1 : 0, 550, late);
     if (G.trip.goal) { const units = [u('distance', 'n33', 'mi', 'km'), L.unit('n33', 'min')]; V.trip.forEach((s, i) => this.write(this.trip[i], L.put('n33', s) + units[i])); }
     this.fade(G.card, card ? 1 : 0, 420); this.morph(card ? 1 : 0, false); if (who) this.song(V, foot, quiet);
 
@@ -411,8 +417,21 @@ class Theme {
       const w = bar ? room : Math.min(room, Math.max(L.fit('t48', title, room).w, L.fit('a32', call ? 'Incoming call' : sub, room).w)), x = Math.round((narrow ? 940 : 960) - (266 + w) / 2), tx = x + 266;
       this.place(Q.cover, x, 168); this.place(Q.phone, x + 27, 195); this.place(Q.title, tx, 250 + d - Q.title.base); this.place(Q.sub, tx, 296 + d - Q.sub.base); this.place(Q.bar, tx, 338, w, 4); this.place(Q.at, tx, 378 - Q.at.base); this.place(Q.left, tx + Math.round(w) - 160, 378 - Q.left.base);
       this.flag(Q.cover, !call); this.flag(Q.phone, call); this.flag(Q.bar, bar); this.flag(Q.at, bar); this.flag(Q.left, bar);
+      [Q.sub, Q.at, Q.left].forEach((l) => this.tint(l, this.back.on ? C.soft : C.dim));      // lighter where the cover is behind them
       if (bar) { this.write(Q.at, L.put('n25', mmss(s.at))); this.write(Q.left, L.put('n25', '-' + mmss(s.len - s.at))); }
     }
+  }
+
+  /* the cover behind the music. It is made when it is about to be seen, so it costs nothing while the map is there. A new one
+   * goes into the picture that does not show, and the two blend; one that comes during that waits for the end of it */
+  backdrop(on, ms, wait) {
+    const B = this.back, g = this.G.scene, mix = this.D.mix; on = on && B.picture !== null;
+    if (on && B.made !== B.picture && mix.ms === 0) {
+      const to = g.vis ? 1 - mix.b[0] : mix.b[0], t = mono(); this.cr.pixels(this.backs[to], null, behind.backdrop(B.picture));
+      if (!B.made) this.log.info('theme: a cover for behind the music, made in ' + Math.round(mono() - t) + ' ms'); B.made = B.picture;
+      this.turn('mix', [to], 700);
+    }
+    B.on = on; this.fade(g, on ? 1 : 0, ms, wait);
   }
 
   /* the song line grows into the card, or shrinks back */
@@ -438,8 +457,9 @@ class Theme {
     if (near < was - 0.2 || !this.G.turn.vis) { const d = this.D.near; this.near.from(near); d.b = [near]; this.fix(d); } else this.near.to(near);       // a new turn starts empty at once
   }
 
-  /* the song's cover in its three sizes; a drawn tile for songs and stations without one */
+  /* the song's cover in its three sizes; a drawn tile for songs and stations without one, and nothing behind them */
   cover(picture, radio) {
+    this.back.picture = picture || null;
     const out = Buffer.alloc(ART[0] * ART[1] * 4);
     Object.keys(COVER).forEach((k) => { const c = COVER[k], n = c[2], px = picture ? jpeg.scaleCrop(picture, n, n) : this.tile(radio ? 'radio' : 'note', n); for (let y = 0; y < n; y++) px.copy(out, ((c[1] + y) * ART[0] + c[0]) * 4, y * n * 4, (y + 1) * n * 4); });
     this.cr.pixels(this.art, null, out);

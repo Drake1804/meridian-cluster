@@ -226,8 +226,18 @@ const CALL = make('call', OVER + ART + 'uniform float u_time, u_rad, u_out, u_ri
 const SHADE = make('shade', 'uniform vec4 u_ax;\n' +
   'void main() { float x = abs(v_uv.x * 2.0 - 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.0, 1.0, dot(v_uv, u_ax.xy) + u_ax.z - u_ax.w * x * x * x)) * u_a); }\n');
 
+/* the blurred cover behind the music. u_one, u_two: the last song's and this one's, or the other way round; u_mix: how much of
+ * the second. Its sides run out like the map's (SHADE, sides() in theme.js), only softer, and it is darker behind the text */
+const BACKDROP = make('cover behind', GRAIN + 'uniform sampler2D u_one, u_two;\nuniform float u_mix, u_pause;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw, q = (p - vec2(816.0, 300.0)) / vec2(520.0, 230.0);\n' +
+  '  float e = abs(v_uv.x * 2.0 - 1.0);\n' +
+  '  float k = smoothstep(0.0, 280.0, min(p.x, u_r.z - p.x)) * smoothstep(0.0, 150.0, u_r.w - p.y) * smoothstep(0.0, 150.0, p.y + 36.0 - 148.0 * e * e * e);\n' +
+  '  k *= (1.0 - 0.5 * exp(-1.2 * dot(q, q))) * mix(1.0, 0.5, u_pause);\n' +
+  '  gl_FragColor = vec4(mix(texture2D(u_one, v_uv).rgb, texture2D(u_two, v_uv).rgb, u_mix) * k + grain(p), 1.0) * u_a;\n}\n');
+
 /* black all over, except where BMW shows gear and drive mode */
 const BACK = make('backdrop', 'uniform vec4 u_hole;\nvoid main() { vec2 p = v_uv * u_r.zw; float h = step(u_hole.x, p.x) * step(p.x, u_hole.x + u_hole.z) * step(u_hole.y, p.y) * step(p.y, u_hole.y + u_hole.w); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - h) * u_a); }\n');
 const VEIL = make('veil', 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, u_a * step(0.0, u_r.z)); }\n');
 
-module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACK, VEIL };
+module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACKDROP, BACK, VEIL };

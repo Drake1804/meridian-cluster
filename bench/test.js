@@ -5,6 +5,7 @@
  *   node bench/test.js titles stop  only the checks with these words in their names
  *
  * BENCH_PORT=<number> in front: a second bench beside the first, from a copy of this folder, because both build into dist/ */
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { fork } = require('child_process');
@@ -14,6 +15,8 @@ const { FRESH } = require('./maptool');
 const spec = require('../apps/meridian_cluster/app.json');
 const { PhoneMap, pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
 const { wayTo } = require('../apps/meridian_cluster/turns');
+const { backdrop, W: BW, H: BH } = require('../apps/meridian_cluster/backdrop');
+const jpeg = require('../apps/meridian_cluster/jpeg');
 
 const PORT = Number(process.env.BENCH_PORT) || 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
@@ -23,6 +26,7 @@ const call = (method, p, o) => new Promise((ok, no) => {
   const r = http.request({ host: '127.0.0.1', port: PORT, path: p, method, headers: { 'content-type': 'application/json' } }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => { const s = Buffer.concat(b).toString(); try { ok(s ? JSON.parse(s) : null); } catch (e) { no(new Error(p + ': ' + s.slice(0, 300))); } }); });
   r.on('error', no); if (o) r.write(JSON.stringify(o)); r.end();
 });
+const pixels = (ref) => new Promise((ok, no) => { http.get({ host: '127.0.0.1', port: PORT, path: '/px/' + ref }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => ok(Buffer.concat(b))); }).on('error', no); });
 const car = (o) => call('POST', '/car', o), cr = (o) => call('POST', '/cr', o), app = (o) => call('POST', '/app', o), set = (o) => app({ set: o });
 const still = (o) => car({ still: Object.assign({ kmh: 45, rpm: 1650 }, o) });
 const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.map.shows; see.made = r.map.made.join(); see.quiet = r.quiet; see.stats = r.stats; see.refused = r.refused; return see; };
@@ -249,6 +253,46 @@ test('songs: titles of every kind', async () => {
 test('songs: radio, nothing, paused', async () => {
   await still({ song: { title: 'KEXP', artist: '90.3 FM', len: 0, at: 0, art: undefined, radio: true } }); await reads({ 'card.title': 'KEXP' }); await reads({ 'foot.title': 'KEXP', 'foot.sub': '90.3 FM', 'dial.song': -1 }, 9000);
   await still({ song: song('Paper Lanterns', 'Mira Holt'), playing: false }); await reads({ 'dial.pause': 1 }); await reads({ 'foot.title': ['Paper Lanterns', 'soft'] }, 9000); await still({ song: song('Paper Lanterns', 'Mira Holt') }); await reads({ 'dial.pause': 0, 'foot.title': ['Paper Lanterns', 'ink'] }, 9000);
+});
+const ALONE = { phone: false, map: false, guided: false, turn: null };
+const cover = (n) => backdrop(jpeg.decode(fs.readFileSync(path.join(__dirname, 'covers', n + '.jpg')))), isBehind = async (n) => { const s = await until('the cover behind the music to rest', (x) => x.on.back && x.dial.mix % 1 === 0, 4000); await wait(900); const t = await look(); if (!cover(n).equals(await pixels(t.behind))) throw new Error('not cover ' + n + ' behind the music'); return s; };
+test('cover behind the music: only without a map', async () => {
+  const n = (await look()).backs; await still({ song: song('Northern Line', 'The Tidewater', { art: 1 }) }); await reads({ 'card.title': 'Northern Line', 'on.back': null }); await wait(1500); if ((await look()).backs !== n) throw new Error('made although the map is there');
+  await still(Object.assign({ song: song('Northern Line', 'The Tidewater', { art: 1 }) }, ALONE)); await reads({ 'on.back': true, 'big.title': ['Northern Line', 'ink'], 'big.sub': ['The Tidewater', 'soft'], 'big.left': (v) => /^-/.test(v), 'on.big.cover': true }, 4000); await isBehind(1);
+  const m = (await look()).backs; await wait(1500); if ((await look()).backs !== m) throw new Error('made again and again');
+  await still({ song: song('Northern Line', 'The Tidewater', { art: 1 }) }); await reads({ map: true, 'on.back': null }, 4000);
+});
+test('cover behind the music: from song to song', async () => {
+  await still(Object.assign({ song: song('One', 'A', { art: 1 }) }, ALONE)); await isBehind(1);
+  await still(Object.assign({ song: song('Two', 'B', { art: 2 }) }, ALONE)); await stays('a cover behind the music', (s) => s.on.back, 2500); await isBehind(2);
+  for (const k of [3, 0, 4, 1, 3]) { await still(Object.assign({ song: song('Song ' + k, 'C', { art: k }) }, ALONE)); await stays('a cover behind the music', (s) => s.on.back, 450); }
+  await reads({ 'big.title': 'Song 3' }); await isBehind(3);
+  const n = (await look()).backs; await still(Object.assign({ song: song('Same album', 'C', { art: 3 }) }, ALONE)); await reads({ 'big.title': 'Same album' }); await isBehind(3); if ((await look()).backs > n + 1) throw new Error('made more than once for one song');
+});
+test('songs: the newest cover, in a folder full of old ones', async () => {
+  const dir = path.join((await call('GET', '/state')).tmp, 'covers'), old = Array.from({ length: 150 }, (_, i) => path.join(dir, 'cover_A_' + i + '.jpg')), t = Date.now() / 1000 - 3600;
+  try {
+    old.forEach((f) => { fs.copyFileSync(path.join(__dirname, 'covers', '0.jpg'), f); fs.utimesSync(f, t, t); });
+    for (const k of [2, 1]) { await still(Object.assign({ song: song('Song ' + k, 'A', { art: k }) }, ALONE)); await reads({ 'big.title': 'Song ' + k }); await isBehind(k); }
+  } finally { old.forEach((f) => fs.unlinkSync(f)); }
+});
+test('cover behind the music: none, a call, radio, paused', async () => {
+  await still(Object.assign({}, ALONE)); await reads({ 'on.back': true }, 4000); await still(Object.assign({ call: { name: 'Anna Berg', t: -1 } }, ALONE)); await reads({ 'big.title': 'Anna Berg', 'big.sub': ['Incoming call', 'dim'], 'on.back': null }, 4000); await still(Object.assign({ call: null }, ALONE)); await reads({ 'on.back': true, 'big.sub': ['Mira Holt', 'soft'] }, 4000);
+  await still(Object.assign({ playing: false }, ALONE)); await reads({ 'on.back': true, 'dial.pause': 1 }); await still(Object.assign({ playing: true }, ALONE)); await reads({ 'on.back': true, 'dial.pause': 0 });
+  await still(Object.assign({ song: { title: 'KEXP', artist: '90.3 FM', len: 0, at: 0, art: undefined, radio: true } }, ALONE)); await reads({ 'big.title': 'KEXP', 'big.sub': ['90.3 FM', 'dim'], 'on.back': null, 'on.big.cover': true }, 6000);
+  await still(Object.assign({ song: { title: 'Harbor Radio', artist: '98.1 FM', len: 0, at: 0, art: 4, radio: true } }, ALONE)); await reads({ 'big.title': 'Harbor Radio', 'big.sub': ['98.1 FM', 'soft'] }, 6000); await isBehind(4);
+  await cr({ cut: true }); await until('nothing', (s) => !s.theme, 3000).catch(() => {}); await reads({ 'on.back': true, 'big.title': 'Harbor Radio' }, 12000); await isBehind(4);
+}, { lines: /lost the cluster|cluster-render/ });
+test('cover behind the music: the picture itself', () => {
+  const make = (w, h, f) => { const data = Buffer.alloc(w * h * 4, 255); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) f(x, y).forEach((v, c) => { data[(y * w + x) * 4 + c] = v; }); return { data, width: w, height: h }; };
+  const look = (p) => { const o = backdrop(p), y = []; if (o.length !== BW * BH * 4) throw new Error('its size is ' + o.length); for (let i = 0; i < BW * BH; i++) { y.push((o[i * 4] * 0.2126 + o[i * 4 + 1] * 0.7152 + o[i * 4 + 2] * 0.0722) / 255); if (o[i * 4 + 3] !== 255) throw new Error('not solid'); } return { o, min: Math.min(...y), max: Math.max(...y), mean: y.reduce((a, b) => a + b) / y.length }; };
+  const near = (what, v, a, b) => { if (!(v >= a && v <= b)) throw new Error(what + ' is ' + v + ', not ' + a + ' to ' + b); };
+  const white = look(make(337, 337, () => [255, 255, 255])); near('white', white.mean, 0.2, 0.36); near('white, even', white.max - white.min, 0, 0.01);
+  const black = look(make(337, 337, () => [0, 0, 0])); near('black', black.max, 0, 0.01);
+  const bars = look(make(600, 337, (x) => (x < 131 || x > 468 ? [0, 0, 0] : [200, 200, 200]))); near('no black bars', bars.max - bars.min, 0, 0.03);
+  near('a bright spot in the dark', look(make(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 40 ? [255, 255, 255] : [8, 8, 8]))).max, 0.3, 0.55);
+  near('half white, half black', look(make(300, 300, (x) => (x < 150 ? [255, 255, 255] : [0, 0, 0]))).max, 0.3, 0.55);
+  const red = look(make(64, 64, () => [180, 30, 30])).o; if (!(red[0] > 2 * red[1])) throw new Error('red has lost its color'); [[1, 1], [3, 900], [2000, 40], [50, 50]].forEach((s) => look(make(s[0], s[1], (x) => [x % 256, 90, 40])));
 });
 test('calls: rings, talks, hangs up', async () => {
   await still({ call: { name: 'Anna Berg', t: -1 } }); await reads({ 'on.card': true, 'card.title': 'Anna Berg', 'card.sub': 'Incoming call', 'on.card.phone': true, 'on.card.cover': null });

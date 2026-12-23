@@ -141,6 +141,7 @@ node tools/publish.js --dry-run
 | `phonemap.js` | whether the phone's map is on the cluster, and how large its picture is |
 | `model.js` | decides what to show, in plain values |
 | `theme.js`, `shaders.js`, `letters.js`, `motion.js` | draw it on the cluster |
+| `backdrop.js` | the blurred cover behind the music |
 | `art/` | lettering and icons, made by `bench/bake.js` |
 | `app.json` | the signals it listens to, its settings |
 | `icon.png` | the app's tile in the Apps menu, 140 × 140. Made from `bench/icon.svg` by `bench/bake.js` |

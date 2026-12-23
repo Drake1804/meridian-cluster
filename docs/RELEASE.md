@@ -4,6 +4,11 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.8**
+
+- **The song's cover fills the background** while there is no map: blurred, dimmed, and fading out like the map. From one song to the next the covers blend. A song or station without a cover keeps the black background, and so does a call.
+- **Fixed:** after many songs the cover could be the one of an earlier song, or be missing.
+
 **New in 0.1.7**
 
 - **The size of the fuel tank is a setting.** It starts at 83 liters, the tank of the X5 xDrive40i. In a car with another tank, the line under the range was wrong until now.

@@ -196,7 +196,7 @@
     this.k = { map: 1, card: 0, msg: 0, call: 0, turn: 0, off: 0, over: 0, cruise: 0, cold: 0, fast: 0, three: 0 };
     this.frost = new Array(14).fill(0);         // one per block of 500 revs: 1 = still too cold for it
     this.seen = null; this.openFor = 0;
-    this.covers = covers();
+    this.covers = covers(); this.backs = []; this.behind = null; this.before = null; this.blend = 1;      // behind: whose cover is behind the music
   }
 
   Theme.prototype.tick = function (m, dt, snap) {
@@ -205,6 +205,7 @@
     if (this.seen === null) this.seen = m.songNew;
     if (m.songNew !== this.seen) { this.seen = m.songNew; this.openFor = 6; }
     this.openFor = snap ? 0 : Math.max(0, this.openFor - dt);
+    this.blend = Math.min(1, this.blend + dt / 0.7); if (k.map === 1) this.behind = null; else if (this.behind !== m.song.art) { this.before = this.behind; this.behind = m.song.art; this.blend = this.before === null || snap ? 1 : 0; }
     const ringing = !!(m.call && m.call.t < 0);
     go('map', m.hasMap && m.boot > 1.1, 1.1);
     go('msg', !!m.message, 0.35); go('call', !!m.call, 0.3);
@@ -457,6 +458,21 @@
     ctx.restore();
   };
 
+  /* the cover behind the music: its middle, blurred, dimmed, and running out like the map, only softer. The car makes it the
+   * same way (backdrop.js, BACKDROP in shaders.js) */
+  function backdrop(img) {
+    const w = 204, h = 82, n = w * h, M = window.MAP_RECT, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h;
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, img.height * (0.5 - h / w / 2), img.width, img.height * h / w, 0, 0, w, h);
+    const im = g.getImageData(0, 0, w, h), at = (v, a, b) => Math.min(b, Math.max(a, v)), s = (t) => { t = k01(t); return t * t * (3 - 2 * t); }, light = (p, i) => p[i] * 0.2126 + p[i + 1] * 0.7152 + p[i + 2] * 0.0722; let a = Float32Array.from(im.data);
+    for (let k = 0; k < 6; k++) { const b = new Float32Array(n * 4); for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++) for (let q = 0; q < 4; q++, i++) for (let d = -2; d < 3; d++) b[i] += a[((k % 2 ? at(y + d, 0, h - 1) : y) * w + (k % 2 ? x : at(x + d, 0, w - 1))) * 4 + q] / 5; a = b; }
+    let sum = 0; for (let i = 0; i < n; i++) sum += light(a, i * 4); const all = Math.min(1.1, 0.42 / Math.max(0.01, sum / n / 255));
+    for (let i = 0; i < n; i++) {
+      const x = (i % w + 0.5) / w, px = x * M.w, py = (Math.floor(i / w) + 0.5) / h * M.h, u = Math.abs(x * 2 - 1), y = light(a, i * 4), v = Math.max(0.001, y / 255 * all), dim = all * 0.54 * (1 - Math.exp(-v / 0.54)) / v, dx = (px - 816) / 520, dy = (py - 300) / 230;
+      const k = dim * s(px / 280) * s((M.w - px) / 280) * s((M.h - py) / 150) * s((py + 36 - 148 * u * u * u) / 150) * (1 - 0.5 * Math.exp(-1.2 * (dx * dx + dy * dy))); for (let q = 0; q < 3; q++) im.data[i * 4 + q] = (y + (a[i * 4 + q] - y) * 1.3) * k;
+    }
+    g.putImageData(im, 0, 0); return c;
+  }
+
   /* no phone yet: the middle shows what is playing, large. A song has its progress below, a station or a call is two lines. */
   Theme.prototype.quiet = function (ctx, m, a) {
     if (a < 0.01) return;
@@ -464,15 +480,20 @@
     const big = call ? call.name : s.title, small = call ? (call.t < 0 ? 'Incoming call' : mmss(call.t)) : s.artist;
     const w = bar ? room : Math.min(room, Math.max(wide(ctx, big, 48, 500), wide(ctx, call ? 'Incoming call' : small, 32, 400)));
     const x = 960 - (S + 40 + w) / 2, tx = x + S + 40, d = bar ? 0 : 22;
-    ctx.save(); ctx.globalAlpha = a;
+    ctx.save();
+    if (!call) {
+      const M = window.MAP_RECT, put = (art, k) => { ctx.globalAlpha = a * k * (m.playing ? 1 : 0.5); ctx.drawImage(this.backs[art] || (this.backs[art] = backdrop(this.covers[art])), M.x, M.y, M.w, M.h); };
+      ctx.imageSmoothingQuality = 'high'; if (this.blend < 1) put(this.before, 1); put(this.behind, ease(this.blend));
+    }
+    ctx.globalAlpha = a;
     if (call) handset(ctx, x + S / 2, y + S / 2, 84, '#23a35a', '#fff'); else cover(ctx, this.covers[s.art], x, y, S, 10);
     ctx.font = face(48, 500); text(ctx, fit(ctx, big, room), tx, y + 82 + d, 48, 500, C.ink);
-    ctx.font = face(32, 400); text(ctx, fit(ctx, small, room), tx, y + 128 + d, 32, 400, C.dim);
+    ctx.font = face(32, 400); text(ctx, fit(ctx, small, room), tx, y + 128 + d, 32, 400, call ? C.dim : C.soft);
     if (bar) {
       ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(tx, y + 170, w, 4); ctx.fillStyle = rgba(COPPER, 1); ctx.fillRect(tx, y + 170, Math.max(4, w * k01(s.at / s.len)), 4);
-      text(ctx, mmss(s.at), tx, y + 210, 25, 500, C.dim, 'left', true); text(ctx, '-' + mmss(Math.max(0, s.len - s.at)), tx + w, y + 210, 25, 500, C.dim, 'right', true);
+      text(ctx, mmss(s.at), tx, y + 210, 25, 500, C.soft, 'left', true); text(ctx, '-' + mmss(Math.max(0, s.len - s.at)), tx + w, y + 210, 25, 500, C.soft, 'right', true);
     }
-    if (!call) text(ctx, 'Waiting for your phone', 960, 520, 27, 400, C.dim, 'center');
+    if (!call) text(ctx, 'Waiting for your phone', 960, 520, 27, 400, C.soft, 'center');
     ctx.restore();
   };
 

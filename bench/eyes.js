@@ -4,6 +4,7 @@
  *
  *   const see = eyes(sceneJson, now);   see.speed === '30', see.color.speed === 'ink', see.on['big.cover'], see.dial.lim
  *   see.tank                            the line under the range, 0 to 100
+ *   see.on.back, see.behind, see.backs  the cover behind the music, the asset it is in, a number that grows with every one sent
  *   see.light(x, y)                     what the map's soft sides leave of it at a point: 0 is black, 1 all of it */
 const path = require('path');
 const Scene = require('./scene');
@@ -16,7 +17,7 @@ const T = new Theme({ app: 'eyes', socket: '/none', atlas, log: { info() {}, war
 const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, average: T.fuelN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, date: T.date, time: T.time, hint: T.hint,
   trip: T.trip[0], driving: T.trip[1], 'big.title': T.quiet.title, 'big.sub': T.quiet.sub, 'big.at': T.quiet.at, 'big.left': T.quiet.left, 'foot.title': T.foot.title, 'foot.sub': T.foot.sub, 'card.title': T.card.title, 'card.sub': T.card.sub,
   arrow: T.next.arrow, dist: T.next.dist, exit: T.next.exit, road: T.next.road, arrive: T.next.at, left: T.next.left, flag: T.next.flag };
-const THINGS = { veil: T.G.veil.layers[0], sign: T.sign, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
+const THINGS = { veil: T.G.veil.layers[0], sign: T.sign, back: T.scene, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
 const TONES = { ink: '#f4f7fa', soft: '#c6cfd9', dim: '#93a0b0', ice: '#9ad4ff', amber: '#ffb020', red: '#ff5648', green: '#3ddc84', white: '#ffffff', print: '#15191e', frost: '#eaf6ff' };
 const NAMES = {}; Object.keys(atlas.units).forEach((k) => { NAMES[atlas.units[k]] = k; }); Object.keys(atlas.icons).forEach((k) => { NAMES[atlas.icons[k]] = '<' + k + '>'; });
 
@@ -44,7 +45,8 @@ module.exports = function eyes(json, now) {
     see[n] = plain(LINES[n].set, l.text); see.color[n] = tone([c[0] / k, c[1] / k, c[2] / k]); see.alpha[n] = c[3];
     const f = s.items.get(l.font), q = Scene.layout(l, f); if (q.width > l.w + 0.5) see.cut = (see.cut || []).concat(n + ' "' + see[n] + '" ' + q.width + ' in ' + l.w);
   });
-  Object.keys(THINGS).forEach((n) => { const l = s.items.get(THINGS[n].ref); if (l && l.visible && l.links.u_a && value(l.links.u_a)[0] > 0.3) see.on[n] = true; });
+  // the service draws a layer only when all its pictures have come
+  Object.keys(THINGS).forEach((n) => { const l = s.items.get(THINGS[n].ref); if (l && l.visible && l.links.u_a && value(l.links.u_a)[0] > 0.3 && Object.keys(l.binds).every((k) => (s.items.get(l.binds[k]) || {}).version > 0)) see.on[n] = true; });
   Object.keys(T.D).forEach((n) => { const v = value(T.D[n].ref); see.dial[n] = v.length === 1 ? Math.round(v[0] * 1000) / 1000 : v; });
   const h = s.hosting('map'); see.theme = true; see.hosted = !!h; see.map = !!(h && h.state === 'live') && !see.on.veil; const H = json.hosts.map; if (see.map) see.window = [H.x, H.y, H.w, H.h].join(); see.holes = Object.keys(json.cutouts).map((k) => json.cutouts[k]).map((c) => [c.x, c.y, c.w, c.h].join()).sort().join(' + ');
   const under = s.items.get(T.range.ref); if (see.range && under && under.uniforms.u_fill) see.tank = Math.round(under.uniforms.u_fill.v[0] / 1.66);
@@ -53,6 +55,7 @@ module.exports = function eyes(json, now) {
     const p = (x - l.x) / l.w, q = (y - l.y) / l.h, a = l.uniforms.u_ax.v, e = Math.abs(p * 2 - 1); if (p < 0 || p > 1 || q < 0 || q > 1) return k;
     const t = Math.min(1, Math.max(0, p * a[0] + q * a[1] + a[2] - a[3] * e * e * e)); return k * t * t * (3 - 2 * t);
   }, 1);
+  see.backs = T.backs.reduce((n, ref) => n + (s.items.get(ref) || { version: 0 }).version, 0); see.behind = T.backs[Math.round(see.dial.mix)];
   see.moves = 0; s.items.forEach((i) => { if (i.anims) see.moves += Object.keys(i.anims).length; });
   return see;
 };
