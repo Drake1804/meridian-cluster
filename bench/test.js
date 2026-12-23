@@ -60,7 +60,11 @@ test('settings: kilometers and Celsius', async () => {
   await still({ limit: 50, map: false, phone: false, eco: 24 }); await reads({ average: '9.8 l/100 km' }, 8000);
 });
 test('settings: true speed or as BMW shows it', async () => { await set({ speed: 'true' }); await reads({ speed: '28' }); await set({ speed: 'bmw' }); await reads({ speed: '30' }); });
-test('settings: 24-hour clock', async () => { await set({ clock: '24h' }); const s = await reads({ time: /^\d\d:\d\d$/, arrive: /^\d\d:\d\d$/ }), d = new Date(); if (Number(s.time.slice(0, 2)) !== d.getHours()) throw new Error('the time is ' + s.time); });
+test('settings: 24-hour clock', async () => {
+  // the right hour, not only two digits: before midnight 11:59 has those as well. The arrival is 12 minutes away
+  const hour = (...min) => (t) => min.some((m) => { const h = new Date(Date.now() + m * 60000).getHours(); return new RegExp('^' + (h < 10 ? '0' : '') + h + ':\\d\\d$').test(t); });
+  await set({ clock: '24h' }); await reads({ time: hour(0), arrive: hour(11, 13) });
+});
 test('settings: no map', async () => {
   await set({ map: 'off' }); await reads({ map: false, hosted: false, 'big.title': 'Paper Lanterns', 'foot.title': null, trip: / mi$/, average: '24.8 mpg', hint: null, dist: '400 ft' });
   await set({ map: 'on' }); await reads(DRIVE);
