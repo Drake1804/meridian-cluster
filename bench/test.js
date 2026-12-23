@@ -10,7 +10,7 @@ const eyes = require('./eyes');
 const { I } = require('./car');
 const { FRESH } = require('./maptool');
 const spec = require('../apps/meridian_cluster/app.json');
-const { pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
+const { PhoneMap, pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
 const { wayTo } = require('../apps/meridian_cluster/turns');
 
 const PORT = 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -161,6 +161,9 @@ test('map: how Maps on cluster words the size of its picture', () => {
     [sps('1088x480') + 'layouts: no session' + aa, '1088,480 one '], [sps('1088x480') + 'layouts: session off (off)' + aa, '1088,480 off off'], [sps('1088x480') + 'layouts: session off (Cinemo refused the areas: carplay\'s one area)' + aa, '1088,480 off Cinemo refused the areas: carplay\'s one area'],
     [sps('1088x480'), '1088,480 old '], ['', '1088,480 old '], [sps('1920x1080') + 'layouts: no session\naa layouts: ' + areas + 'meridian_cluster/wide: 1632x656+144+0 made at 1632x656; no notice; last switch: 312 ms\n', '1632,656 sizes ']];
   const bad = list.map(([t, w]) => { const p = pictureOf(t), is = p.size.join() + ' ' + p.how + ' ' + p.why; return is === w ? '' : is + ' instead of ' + w; }).filter(Boolean); if (bad.length) throw new Error(bad.join(' | '));
+});
+test('map: who asks while its files are being read waits for them', async () => {
+  const m = new PhoneMap({}), early = await new Promise((ok) => { m.read(1e6); m.read(1e6, () => ok(m.busy)); }); if (early) throw new Error('the answer came before the files were read');
 });
 
 /* ---------- the app's own page ---------- */

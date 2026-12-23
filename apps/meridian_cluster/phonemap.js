@@ -30,19 +30,21 @@ class PhoneMap {
   /* o: { log, live(): our window is on the cluster, drawn(): { at, there } when the drawing service last listed what is on
    * the cluster, and whether a picture of Maps on cluster was in it } */
   constructor(o) {
-    this.o = o; this.busy = false; this.asked = -1e9; this.changed = -1e9;
+    this.o = o; this.busy = false; this.waiting = []; this.asked = -1e9; this.changed = -1e9;
     this.files = { status: { path: DIR + '/status.json', seen: '' }, probe: { path: DIR + '/probe.txt', seen: '' }, plan: { path: PLAN, seen: '' } };
     this.said = null; this.picture = pictureOf('layouts: '); this.plan = null; this.from = 0; this.size = null; this.told = ''; this.heard = 0; this.misses = 0;
   }
 
-  /* reads what is new, at most about once a second. done, if given, is called in any case: with news or without */
+  /* reads what is new, at most about once a second. done, if given, is called in any case: with news or without, and never
+   * while the files are still being read: the app's page would say at its start that Maps on cluster is not running */
   read(now, done) {
-    if (this.busy || now - this.asked < 900) { if (done) done(); return; }
-    this.busy = true; this.asked = now;
+    if (this.busy) { if (done) this.waiting.push(done); return; }
+    if (now - this.asked < 900) { if (done) done(); return; }
+    this.busy = true; this.asked = now; if (done) this.waiting.push(done);
     this.file('status', (s) => { let v = null; try { v = JSON.parse(s); } catch (e) { /* not one of its files */ } this.said = v !== null && typeof v === 'object' ? v : null; this.changed = mono(); this.misses = 0; },
       () => this.file('probe', (s) => { this.picture = pictureOf(s || ''); },
         () => this.file('plan', (s) => { this.plan = s === null ? null : /^cp-layouts /m.test(s); },
-          () => { this.busy = false; if (done) done(); })));
+          () => { this.busy = false; this.waiting.splice(0).forEach((f) => f()); })));
   }
   /* news gets the text of a file that was written since the last time, or null when it is gone */
   file(name, news, next) {
