@@ -3,8 +3,8 @@
  * reads the car (feed.js), the phone's song, calls and turns (media.js, nav.js), decides what to show (model.js) and
  * hands that to the theme (theme.js), ten times a second; speed and revs go straight through.
  *
- * It never writes to the car. Switched off, the theme stays until the driver has left it or the cluster goes dark. It
- * leaves, and BMW's own gauges are back, when the car says that nobody is in it, when the speed stops coming, when the
+ * It never writes to the car. It comes when somebody gets in, or with the ignition where the car says nothing about that.
+ * Switched off, it stays until the driver has left the car or the cluster goes dark. It leaves, and BMW's own gauges are back, when the car says that nobody is in it, when the speed stops coming, when the
  * drawing service is gone, on "Stop theme" and on the Store's "Stop all". It also leaves the screen to another theme:
  * two at once would cover each other. */
 const fs = require('fs');
@@ -55,11 +55,14 @@ function engine(c) {
   function tick() {
     const now = mono(), was = fails;
     safe('tick', () => {
-      feed.tick(); media.tick(); map.read(now); theme.ask(now, map.quiet(now));
+      feed.tick(); media.tick(); map.read(now); theme.ask(now, map.quiet(now), feed.came || theme.play !== null);      // the map is there when the light opens
       const no = theme.quarantine ? 'the cluster renderer has paused it' : !theme.ready ? 'no cluster renderer' : theme.missing ? 'the cluster renderer is too old' : theme.rival ? theme.rival + ' is on the cluster'
-        : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why(theme.shown && !theme.dark);
+        : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why(theme.shown && !theme.dark, theme.lit(now), theme.shown ? '' : theme.trouble);
       if (no !== why) { why = no; log.info(no ? 'theme: hidden, ' + no : 'theme: shown'); }
-      const first = !no && !theme.shown; theme.show(!no); if (no) return;
+      if (no === 'the car is off' && feed.left() && theme.shown && !theme.dark && !feed.messages.on() && theme.leave(now)) return;      // the driver has left: the light says goodbye
+      if (theme.leaving) { theme.show(false); return; }      // it has, or somebody is back: they are welcomed with the next tick
+      const first = !no && !theme.shown; theme.show(!no, feed.resting() && !feed.messages.on()); if (no) return;
+      feed.came = false;                                     // one try each time somebody gets in
       theme.speed(model.speed());
       const r = model.revs(); if (first || r.rpm !== last.rpm || r.over !== last.over) { last = r; theme.revs(r); }       // the revs stopped coming, or the oil got warmer
       theme.apply(model.view());

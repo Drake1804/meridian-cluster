@@ -2,6 +2,10 @@
 
 A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets most of the screen. Speed and revs sit on two glass panels in the lower corners, with range and fuel use under the speed, and oil and water temperature under the revs. Outside temperature and mileage stand on the line at the bottom. The song, the next turn and calls come and go around them.
 
+![Seventeen seconds with Meridian: a line of light rises, parts and becomes the edges of the panels, the numbers and the map come, a short drive, and the light closes again](docs/welcome.webp)
+
+It welcomes you when you get in, and says goodbye when you leave.
+
 ![Meridian with a route](docs/meridian.jpg)
 
 It runs in one car so far, an X5 xDrive40i. The pictures are from the test bench, with an invented map and invented songs.
@@ -81,7 +85,7 @@ Then open http://localhost:8078. The buttons choose drives, events, modes and se
 node bench/test.js
 ```
 
-Runs every check: all settings, the app's own page, a phone that comes and goes, its map in every size, calls, lost signals, crashes, another theme. It takes about ten minutes. A word after it picks the checks whose name has that word.
+Runs every check: all settings, the app's own page, a phone that comes and goes, its map in every size, calls, lost signals, crashes, another theme. It takes about twenty minutes. A word after it picks the checks whose name has that word.
 
 ```bash
 node bench/drive.js 20
@@ -141,11 +145,12 @@ node tools/publish.js --dry-run
 | `phonemap.js` | whether the phone's map is on the cluster, and how large its picture is |
 | `model.js` | decides what to show, in plain values |
 | `theme.js`, `shaders.js`, `letters.js`, `motion.js` | draw it on the cluster |
+| `light.js` | the light that welcomes and says goodbye. The cluster gets the whole movement before it begins and plays it by itself |
 | `backdrop.js` | the blurred cover behind the music |
 | `art/` | lettering and icons, made by `bench/bake.js` |
 | `app.json` | the signals it listens to, its settings |
 | `icon.png` | the app's tile in the Apps menu, 140 × 140. Made from `bench/icon.svg` by `bench/bake.js` |
-| `bench/` | the test bench. Nothing of it goes into the car |
+| `bench/` | the test bench. Nothing of it goes into the car. `film.js` and `clip.py` make the moving picture above |
 | `prototype/` | the design as a page for the browser. The bench's pretend car drives by its simulation |
 | `kit/` | the MGU App Kit the app is built with. My changes are marked "Meridian" |
 | `tools/` | makes and uploads a release, installs it on a pretend head unit, and checks the code for the car's Node version |
@@ -155,9 +160,10 @@ node tools/publish.js --dry-run
 
 - It only listens. It never sends anything to the car's control units.
 - BMW's warnings come first: the foot line opens for them.
-- A value that does not come leaves its place empty. Nothing is guessed.
+- A value that does not come leaves its place empty. Nothing is guessed, with one exception: a car that is switched off and sends no speed shows 0.
 - The phone's map is never stretched. A small picture gets a small window.
-- Switched off, Meridian only stays on the cluster, it never comes onto it. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.
+- Switched off, Meridian comes onto the cluster only when somebody has just got in, once, and never while the cluster is dark. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.
+- The welcome and the goodbye never hold anything back: the engine starts or BMW has a message, and the light is over.
 - No speed, no renderer, too many errors or another theme on the screen: Meridian leaves, and BMW's gauges are back.
 - Nothing leaves the car.
 

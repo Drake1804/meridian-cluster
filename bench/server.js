@@ -101,17 +101,17 @@ const SAVE = [path.join(__dirname, 'shots'), path.join(__dirname, 'covers'), pat
 const state = () => ({ app: appState, node, stats, map: render.map, hosting: render.scene.hosting('map'), refused: refused.slice(-60), truth: car.truth, scene: car.name, still: !!car.frozen, settings, gone, down, tmp: TMP, up: app ? Date.now() - wasOn : 0 });
 
 const POST = {
-  car(o) {                                     // { scene } { event } { hold } { still } { set } { raw: [[interface, field, value], ...] }
-    if (o.scene) car.scene(o.scene); if (o.still) car.still(o.still); if (o.event) car.event(o.event); if (o.hold) car.hold(o.hold); if (o.set) car.set(o.set);
+  car(o) {                                     // { scene } { event } { hold } { still } { go: like still, but only what changes } { set } { raw: [[interface, field, value], ...] }
+    if (o.scene) car.scene(o.scene); if (o.still) car.still(o.still); if (o.go) car.go(o.go); if (o.event) car.event(o.event); if (o.hold) car.hold(o.hold); if (o.set) car.set(o.set);
     if (o.raw) o.raw.forEach((r) => toApp({ t: 'feed', i: r[0], f: r[1], v: r[2], b: true }));      // as it is, whatever it is: how does the app take nonsense?
   },
-  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...}, see maptool.js } { cut: true } { screen: is the cluster lit }
+  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...}, see maptool.js } { cut: true } { screen: is the cluster lit } { guard: count losses as the service does, from none } { load: ms the cluster takes to load our picture } { late: ms some layers take longer }
     if (o.map) render.setMap(o.map); if (o.others) render.others = o.others;                 // other apps on the cluster: { name: how many layers }
     if (o.hello) Object.assign(render.hello, o.hello);
     if (o.quarantine !== undefined) { render.quarantine = o.quarantine; if (render.client) render.client.destroy(); }      // as the service: the connection is closed, and the next one hears why
     if (o.restart) render.restart(o.restart);
     if (o.cut && render.client) render.client.destroy();
-    if (o.screen !== undefined) render.screen(o.screen);
+    if (o.load !== undefined) render.load = o.load; if (o.late !== undefined) { render.late = o.late; if (!o.late && render.panel === 'shown') render._layers(); } if (o.guard !== undefined) render.watch(o.guard); if (o.screen !== undefined) render.screen(o.screen);
   },
   async app(o) {                               // { restart, build, gone: [...], noScreens, saved: { the settings an earlier version left behind } } { set: { key: value } } { click } { open } { down: iface, on } { crash } { stop } { wipe } { panic: on } { heap: name }
     if (o.gone) gone = o.gone; if (o.noScreens !== undefined) noScreens = o.noScreens;
@@ -151,7 +151,7 @@ http.createServer(async (req, res) => {
     }
     if (p.startsWith('/px/')) { const b = render.pixels.get(Number(p.slice(4))); if (!b) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); return res.end(b); }
     if (p === '/state') return json(res, state());
-    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, map: render.map, quiet: Date.now() - render.tool.at, page: said, up: app ? Date.now() - wasOn : 0 });
+    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, map: render.map, quiet: Date.now() - render.tool.at, pixelAt: render.pixelAt, panel: render.panel, page: said, up: app ? Date.now() - wasOn : 0 });
     if (p === '/page.png') { res.writeHead(200, { 'content-type': TYPE.png, 'cache-control': 'no-store' }); return res.end(Buffer.from(soft || '', 'base64')); }
     if (p === '/real') { render.askReal(); await new Promise((ok) => setTimeout(ok, 300)); return json(res, real); }
     if (p === '/log') return json(res, lines.slice(-(Number(u.searchParams.get('n')) || 200)));

@@ -39,6 +39,7 @@ class Car {
   event(name) { if (name === 'song') this.sim.nextSong(); if (name === 'call') this.sim.ring(); if (name === 'warn') this.sim.warn(); if (name === 'pause') this.sim.playing = !this.sim.playing; }
   hold(h) { Object.assign(this.sim.held, h); }
   still(t) { const id = this.sent.songId; this.frozen = Object.assign({}, STILL, t); this.resend(); this.sent.songId = id; }      // the head unit writes a cover once per song
+  go(t) { if (this.frozen) Object.assign(this.frozen, t); }                      // from still to moving: only what is new goes to the app
   resend() { this.sent = {}; this.due = {}; }
   set(o) { if (o.us !== undefined) this.us = o.us; if (o.mode) this.mode = o.mode; if (o.app) this.app = o.app; if (o.running !== undefined) this.running = o.running; if (o.missing) { this.missing = o.missing; this.resend(); } }
 

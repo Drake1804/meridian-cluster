@@ -5,7 +5,8 @@
  * changed. Things that come and go together are a group: one shared value carries how visible the group is, the texts in
  * it get the same fade as an animation of their color.
  *
- *   theme.show(on)       the whole theme; off = BMW's own gauges
+ *   theme.show(on, seated)   the whole theme; off = BMW's own gauges. seated: somebody has just got in, the light comes first
+ *   theme.leave(now)     the light says goodbye: true while it does
  *   theme.speed(), theme.revs()   straight from the car
  *   theme.apply(view)    everything else (model.js), about ten times a second
  *   theme.cover(picture, radio)   the song's cover */
@@ -17,6 +18,7 @@ const { COLORS, mmss } = require('./model');
 const { FULL } = require('./phonemap');
 const jpeg = require('./jpeg');
 const behind = require('./backdrop');
+const light = require('./light');
 const S = require('./shaders');
 
 const LEAN = Math.tan(20 * Math.PI / 180);
@@ -38,10 +40,16 @@ const TX = (dx) => Math.round(TURN.x + dx);
 const REV = { x: 1412, u: 57 };                              // zero, and pixels per 1,000 revs
 const ART = [336, 228], COVER = { big: [0, 0, 226, 226], card: [230, 0, 104, 104], foot: [230, 108, 54, 54] };
 
+/* when each group comes after the light has begun (ms). The others come when they would after any start, counted from the first of these */
+const LATER = { glass: 2050, sign: 2400, cruise: 2400, main: 2450, fuel: 2550, range: 2700, oil: 2700, water: 2850, foot: 2700, trip: 2700, mileage: 2900, outside: 3000, flake: 3550, ready: 3550, scene: 3500, veil: 3500, quiet: 3700, hint: 3700, card: 3700, turn: 3700 };
+const LEAD = 200;                                            // ms between handing the light over and its first glimmer: by then the cluster has all of it
+
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const of = (c) => c.map((v) => Math.round(v / 255 * 1e4) / 1e4);
 const C = { ink: rgb('#f4f7fa'), soft: rgb('#c6cfd9'), dim: rgb('#93a0b0'), ice: rgb('#9ad4ff'), amber: rgb('#ffb020'), red: rgb('#ff5648'), green: rgb('#3ddc84'), white: [1, 1, 1], print: rgb('#15191e'), exit: rgb('#1c7a47'), frost: rgb('#eaf6ff'), copper: of(COLORS.COPPER), alarm: of(COLORS.AMBER) };
 const r4 = (v) => Math.round(v * 1e4) / 1e4, fine = (v) => Number(v.toPrecision(7));
+/* a fade that waits first, in straight pieces: a third of the keys the service would make of it */
+const bend = (k, wait) => { const a = k[0][1], b = k[k.length - 1][1], ms = k[k.length - 1][0] - wait, K = [[0, a]]; for (let i = 0; i <= 10; i++) K.push([wait + Math.round(ms * i / 10), r4(a + (b - a) * inOut(i / 10))]); return K; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /* Another theme on the same screen, from the service's list of layers: an app with four or more of them there. '' if there is
@@ -56,6 +64,7 @@ function rivalOf(text, me) {
 }
 
 const MAPPER = /^(?:layer|scene) \d+ (?:\S+ )?of waze-on-cluster /m;       // the phone's picture in the same list
+const GUARD = /^loss guard: .*$/m;                                        // and what the service noted when the cluster went dark right after an app drew. Any app: the next one could be ours
 
 class Theme {
   /* o: { app, socket, atlas, log } */
@@ -65,47 +74,53 @@ class Theme {
     this.all = []; this.G = {}; this.D = {};
     this.rival = null; this.askedAt = -1e9; this.readyAt = 0;   // rival: the name of another theme on the cluster, null until the service has said
     this.ready = false; this.quarantine = ''; this.missing = ''; this.live = false; this.hostWhy = ''; this.refused = 0; this.dark = false; this.panel = ''; this.panels = 0;
+    this.litAt = null; this.trouble = '';                       // since when the cluster is lit, and what the service holds against an app after the cluster went dark
     this.hosted = ''; this.spot = MAP; this.mapper = { at: 0, there: true }; this.map = null; this.mapAt = -1e9; this.message = false; this.messageAt = 0; this.hole = false;
     this.last = { n: null, fast: false, three: false, over: false, rpm: 0, near: 0, fill: -1, dx: 0 }; this.V = null; this.e = new Fade(0); this.open = false;
+    this.play = null; this.warm = null; this.states = new Map(); this.there = 0; this.onAt = 0; this.left = false; this.gearAt = 0; this.kept = null;      // play: the light, { name: 'in' or 'out', at: when it began, 0 while it waits }
     const cr = this.cr = new ClusterRender(o.app, o.socket);
     cr.on('ready', () => {
       this.ready = true; this.dark = false; this.readyAt = mono(); this.rival = null; this.askedAt = -1e9; this.missing = ['texts', 'values', 'cuts', 'curves', 'hostLayers', 'hostLayout'].filter((k) => !cr[k]).join(', ');
       this.log.info('theme: connected to the cluster renderer' + (this.missing ? ', which is too old for: ' + this.missing : ''));
     });
-    cr.on('disconnected', () => { this.ready = false; this.live = false; this.log.warn('theme: lost the cluster renderer'); });
+    cr.on('disconnected', () => { this.ready = false; this.there = 0; this.states.clear(); this.live = false; this.litAt = null; this.log.warn('theme: lost the cluster renderer'); });
     cr.on('quarantine', (why) => { this.quarantine = String(why || ''); if (why) this.log.warn('theme: paused by the cluster renderer: ' + why); });
     cr.on('hosting', (target, ev) => { const live = ev.state === 'live'; if (live !== this.live || ev.reason !== this.hostWhy) this.log.info('theme: map window ' + ev.state + (ev.reason ? ' (' + ev.reason + ')' : '')); this.live = live; this.hostWhy = ev.reason || ''; });
     cr.on('target', (target, state, holder, why) => {          // dark: the cluster itself is off
-      if (target !== 'panel') return; this.dark = state === 'unavailable';
+      if (target !== 'panel') return; this.dark = state === 'unavailable'; this.there = state === 'shown' ? this.there || mono() : 0;
+      if (this.dark) this.litAt = null; else if (this.litAt === null) { this.litAt = mono(); this.askedAt = -1e9; }
       const s = state + (why ? ' (' + why + ')' : ''); if (s !== this.panel && this.panels++ < 60) this.log.info('theme: the cluster\'s screen: ' + s); this.panel = s;
     });
     cr.on('refused', (op, ref, why) => { this.refused++; if (this.refused < 30) this.log.warn('theme: refused ' + op + ' ' + ref + ': ' + why); });
-    cr.on('layer', (ref, state, why) => { if (state === 'error') this.log.warn('theme: layer ' + ref + ': ' + why); });
+    cr.on('layer', (ref, state, why) => { this.states.set(ref, state); if (state === 'error') this.log.warn('theme: layer ' + ref + ': ' + why); });
     cr.on('status', (text) => {
       this.mapper = { at: mono(), there: MAPPER.test(text) };
+      const t = (GUARD.exec(text) || [''])[0]; if (t !== this.trouble) this.log.info('theme: ' + (t || 'loss guard: nothing any more')); this.trouble = t;
       const r = rivalOf(text, o.app); if (r !== (this.rival || '')) this.log.info(r ? 'theme: ' + r + ' is on the cluster too' : 'theme: ' + this.rival + ' has left the cluster'); this.rival = r;
     });
     this.make();
   }
-  /* asks the service who else draws: often while another theme is there, the start is fresh or the map is in doubt, seldom later */
-  ask(now, doubt) {
-    if (!this.ready || now - this.askedAt < (this.rival || this.rival === null ? 1500 : doubt ? 3000 : now - this.readyAt < 180000 ? 4000 : 15000)) return;
+  /* asks the service who else draws: often while another theme is there, somebody has just got in, the start is fresh or the map is in doubt, seldom later */
+  ask(now, doubt, soon) {
+    if (!this.ready || now - this.askedAt < (this.rival || this.rival === null || soon ? 1500 : doubt ? 3000 : now - this.readyAt < 180000 ? 4000 : 15000)) return;
     this.askedAt = now; this.cr.status();
   }
+  /* for how many ms the cluster has been lit. -1: it is dark, or the service has not given its account since */
+  lit(now) { return this.litAt === null || this.mapper.at < this.litAt ? -1 : now - this.litAt; }
   connect() { this.cr.connect(); }
   close() { this.cr.close(); }
 
   /* ---------- building blocks ---------- */
 
   /* after: ms after the start of the boot animation at which the group may appear, rest: how visible it is before, slide: px it comes from */
-  group(name, after, o) { const g = this.G[name] = Object.assign({ name, fade: new Fade(0), goal: 0, rest: 0, slide: 0, value: 0, anim: 0, busy: false, vis: false, layers: [], after }, o); g.fade.jump(g.rest); g.goal = g.rest; g.vis = g.rest > 0; return g; }
+  group(name, after, o) { const g = this.G[name] = Object.assign({ name, fade: new Fade(0), goal: 0, rest: 0, slide: 0, value: 0, anim: 0, busy: false, vis: false, layers: [], after }, o); g.fade.jump(g.rest); g.goal = g.rest; g.vis = g.rest > 0; g.due = 0; return g; }
 
   /* a value several layers follow */
   dial(name, v) { this.D[name] = { ref: this.cr.value({ target: 'panel', type: v.length === 3 ? 'vec3' : 'float', v }), a: v, b: v, t: 0, ms: 0, linear: false, anim: 0 }; }
 
   effect(group, fs, r, o) {
     const l = { kind: 'effect', group, plain: !!o.plain, on: o.on !== false, vis: false, r: null, u: {}, moves: {} }, P = { target: 'panel', klass: o.klass || 'content', z: o.z || 0, x: r[0], y: r[1], w: r[2], h: r[3], visible: false, blend: 'premultiplied', fs };
-    if (o.exclusive) P.exclusive = true; if (o.time) P.time = true;
+    if (o.exclusive) P.exclusive = true; if (o.time) P.time = true; if (o.others) P.others_fps = o.others;
     ['px', 'py', 'sx', 'sy'].forEach((k) => { if (o[k] !== undefined) P[k] = r4(o[k]); });
     l.ref = this.cr.effect(P); l.r = r.slice();
     if (!o.plain) this.uniform(l, 'u_r', r);
@@ -130,7 +145,7 @@ class Theme {
   place(l, x, y, w, h) { const r = [x, y, w === undefined ? l.r[2] : w, h === undefined ? l.r[3] : h]; if (same(r, l.r)) return; l.r = r; this.cr.set(l.ref, { x: r[0], y: r[1], w: r[2], h: r[3] }); if (l.kind === 'effect' && !l.plain) this.uniform(l, 'u_r', r); }
   write(l, line) { if (l.line === line) return; l.line = line; this.cr.setText(l.ref, line); }
   flag(l, on) { on = !!on; if (l.on === on) return; l.on = on; this.see(l); }
-  see(l) { const on = this.shown && l.on && (!l.group || l.group.vis); if (on === l.vis) return; l.vis = on; this.cr.set(l.ref, { visible: on }); }
+  see(l) { const on = this.shown && (l.warm === true || (l.on && (!l.group || l.group.vis))); if (on === l.vis) return; l.vis = on; this.cr.set(l.ref, { visible: on }); }
 
   tint(l, color) {
     if (same(l.color, color)) return;
@@ -147,21 +162,23 @@ class Theme {
 
   /* a group comes (v above 0) or goes; ms: for the whole way, wait: how long nothing happens first */
   fade(g, v, ms, wait) {
-    if (g.goal === v) return;
-    g.goal = v; wait = this.quick ? 0 : Math.max(wait || 0, this.bootAt + g.after - mono());
-    const k = g.fade.to(v, this.quick ? 300 : ms, Math.round(Math.max(0, wait))); if (!k) return;
-    if (v > 0 && !g.vis) { g.vis = true; g.layers.forEach((l) => this.see(l)); }
+    if (g.goal === v || (this.waits() && g !== this.G.back)) return;      // before the light there is only the black ground
+    const now = mono(), grand = this.play && this.play.name === 'in';
+    g.goal = v; wait = Math.round(this.quick ? 0 : Math.max(0, wait || 0, this.bootAt + (grand ? LATER[g.name] || 0 : g.after) - now));
+    const k = g.fade.to(v, this.quick ? 300 : grand && !ms ? 60 : ms, wait); if (!k) return;
+    if (v > 0 && !g.vis) { if (grand && wait > 300) g.due = now + wait - 150; else this.reveal(g); }      // what is not to be seen yet costs the cluster nothing
     if (!k.keys) { this.settle(g); return; }
-    g.busy = true;
-    if (g.value) g.anim = this.cr.animate(g.value, { property: 'value', keys: k.keys, interp: 'ease_in_out', anim: g.anim });
+    const thin = this.play && wait > 0, K = thin ? bend(k.keys, wait) : k.keys, how = thin ? 'linear' : 'ease_in_out'; g.busy = true;
+    if (g.value) g.anim = this.cr.animate(g.value, { property: 'value', keys: K, interp: how, anim: g.anim });
     g.layers.forEach((l) => {
-      if (l.kind === 'text') this.recolor(l, k.keys, 'ease_in_out');
-      if (g.slide) this.move(l, 'translate', k.keys.map((x) => [x[0], 0, r4(g.slide * (1 - x[1])), 0]));
+      if (l.kind === 'text') this.recolor(l, K, how);
+      if (g.slide) this.move(l, 'translate', K.map((x) => [x[0], 0, r4(g.slide * (1 - x[1])), 0]), how);
     });
   }
+  reveal(g) { g.due = 0; g.vis = true; g.layers.forEach((l) => this.see(l)); }
   /* a fade has arrived: its end becomes the layer's own state */
   settle(g) {
-    g.busy = false; const v = r4(g.fade.b);
+    g.busy = false; g.due = 0; const v = r4(g.fade.b);
     if (g.value) { this.cr.setValue(g.value, v); if (g.anim) { this.cr.stop(g.value, g.anim); g.anim = 0; } }
     g.layers.forEach((l) => { if (l.kind === 'text') { this.cr.textStyle(l.ref, { color: l.color.concat(v) }); if (l.anim) { this.cr.stop(l.ref, l.anim); l.anim = 0; } } if (g.slide) this.still(l, 'translate'); });
     if (v === 0) { g.vis = false; g.layers.forEach((l) => this.see(l)); }
@@ -191,11 +208,11 @@ class Theme {
     D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]); D('mix', [0]);
     const g = (n, after, o) => this.group(n, after, o);
     g('back', 0); g('veil', 1375, { rest: 1 }); g('glass', 0); g('main', 1500); g('sign', 1500); g('range', 1500); g('fuel', 1500); g('cruise', 1500); g('oil', 1500); g('water', 1500); g('outside', 1500); g('mileage', 1500); g('flake', 1500); g('ready', 1500);
-    g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 });
+    g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 }); g('light', 0);
     const G = this.G, Y = 595, F = 698, UP = 9;              // baselines of the values: in the panels, on the foot line. UP: beside an icon, with no word over it
 
     // black behind everything, and the map's window with soft sides
-    E(G.back, S.BACK, [0, 0, 1920, 720], { klass: 'ambient', exclusive: true, u: { u_hole: [GEAR.x, GEAR.y, GEAR.w, GEAR.h] } });
+    this.ground = E(G.back, S.BACK, [0, 0, 1920, 720], { klass: 'ambient', exclusive: true, u: { u_hole: [GEAR.x, GEAR.y, GEAR.w, GEAR.h], u_open: [1] } });
     E(G.veil, S.VEIL, MAP, { z: 1 });
     this.shade = sides(MAP).map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_ax: s[1] } }));
 
@@ -234,12 +251,11 @@ class Theme {
     const heat = (group, x, cell) => ({ mark: E(group, S.HEAT, [x - 4, 549, 176, 67], { z: 12, cell, u: { u_c: C.ink, u_i: C.soft, u_z: [0.4, 1, 0.4], u_at: [0.5] } }), num: T(group, 'n37', [x + 54, Y - 7, 160], C.ink, { z: 12, max: 8 }) });
     this.oil = heat(G.oil, 1480, 'oil'); this.water = heat(G.water, 1662, 'water');
 
-    // foot line: outside, mileage, time. The mileage has its icon and its line in the lettering: the service has no layer left for them
+    // foot line: outside, mileage, time. The mileage has its icon and its line in the lettering, and the time its line: the service has no layer left for them
     this.outside = E(G.outside, S.MARK, [108, F - 54, 174, 69], { z: 14, cell: 'outside', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
     this.outsideN = T(G.outside, 'n33', [162, F - UP, 160], C.ink, { z: 14, max: 8 });
     this.mileage = T(G.mileage, 'n33', [292, F - UP, 300], C.ink, { z: 14, max: 12 });
-    E(G.main, S.MARK, [1658, F - 54, 174, 69], { z: 14, cell: '', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
-    this.date = T(G.main, 't22', [1662, F - 34, 200], C.dim, { z: 14, max: 16 }); this.time = T(G.main, 'n33', [1661, F, 160], C.ink, { z: 14, max: 8 });
+    this.date = T(G.main, 't22', [1662, F - 34, 200], C.dim, { z: 14, max: 16 }); this.time = T(G.main, 'n33', [1661, F, 170], C.ink, { z: 14, max: 8 });
     // no map: what the trip computer counts
     E(G.trip, S.TRIP, [648, F - 53, 340, 67], { z: 14, cell: 'trip' });
     this.trip = [0, 1].map((i) => T(G.trip, 'n33', [649 + 180 * i, F, 178], C.ink, { z: 14, max: 10 }));
@@ -271,27 +287,100 @@ class Theme {
     };
     this.write(this.next.flag, this.L.icon('flag'));
 
+    // the light of getting in and leaving, over everything. Nothing of it is drawn at any other time. While it is there the phone's map is asked to take less of the line
+    this.lamp = E(G.light, S.LIGHT, light.IN.box, { z: 20, others: 15, cell: 'word', u: { u_soft: A.cells.wordsoft, u_c: C.copper, u_line: [0, 0, 622, 0], u_beam: [0, 1, 5, 0], u_ray: [0, 0, 0, 0], u_glow: [1, 0, 0, 1] } });
+
     const play = (name) => (keys) => { const d = this.D[name]; d.anim = this.cr.animate(d.ref, { property: 'value', keys, interp: 'linear', anim: d.anim }); };
     this.glide = new Glide(play('rpm')); this.near = new Glide(play('near'), { digits: 3 });
   }
 
   /* ---------- the whole theme ---------- */
-  show(on) {
+  show(on, seated) {
     if (on === this.shown) return;
     const now = mono(); this.shown = on;
     if (on) {
-      const short = this.hiddenAt !== null && now - this.hiddenAt < 20000;                       // back after a moment: no start-up show
+      const short = this.hiddenAt !== null && now - this.hiddenAt < 20000 && !(seated && this.left), grand = !!seated && !short;      // back after a moment: no start-up show
+      this.onAt = now; this.left = false; this.play = grand ? { name: 'in', at: 0 } : null;
       Object.keys(this.G).forEach((k) => { const g = this.G[k]; g.fade.jump(g.rest); g.goal = g.rest; g.vis = g.rest > 0; this.settle(g); });
       this.morph(0, true); this.map = null; this.mapAt = -1e9; this.glide.stop(); this.near.stop();
       this.quick = short; this.bootAt = short ? -1e9 : now; this.V = null;
       const d = this.D.grow, r = this.D.rpm; d.b = [short ? 1 : 0]; this.fix(d); r.b = [short ? this.last.rpm : 0]; this.fix(r); this.glide.from(r.b[0]);
-      if (!short) this.boot(now);
-      this.cr.cutout('panel', GEAR, 0);
-    } else { this.hiddenAt = now; this.cr.cutout('panel', null, 0); this.cr.cutout('panel', null, 1); this.hole = false; this.glide.stop(); this.near.stop(); }
+      if (grand) { const l = this.D.live; l.b = [1]; this.fix(l); this.sweepTill = Infinity; this.gear(0); this.warmUp(now); } else { this.sweepTill = 0; if (!short) this.boot(now); this.gear(1); }
+    } else { this.hiddenAt = now; this.dim(); this.gear(0); this.cr.cutout('panel', null, 1); this.hole = false; this.glide.stop(); this.near.stop(); }
     this.all.forEach((l) => this.see(l));
   }
 
-  /* the start: the edges grow, the revs sweep up and back, then the numbers come */
+  /* ---------- the light ---------- */
+
+  /* It begins when the cluster has everything that will be drawn: the picture of the letters, and every shader, which the
+   * service hands over one by one. A shader the cluster has to prepare while something moves would make it stop for a moment.
+   * So every layer is there once before, invisible on black: in portions, none of them more to draw than the theme on the road */
+  waits() { return this.play !== null && this.play.at === 0; }
+  warmUp(now) {
+    const size = (l) => l.r[2] * l.r[3], show = (p, on) => p.forEach((l) => { l.warm = on; if (on && !l.vis) this.states.set(l.ref, 'asked'); this.see(l); });
+    if (!this.warm) {
+      const parts = []; let sum = Infinity; this.all.filter((l) => l.group !== this.G.back && l.group !== this.G.veil).sort((a, b) => size(b) - size(a)).forEach((l) => { if (sum + size(l) > 900000) { parts.push([]); sum = 0; } parts[parts.length - 1].push(l); sum += size(l); });
+      this.warm = { parts, at: now, from: now }; show(parts[0], true); return;
+    }
+    if (!this.there) return;
+    const w = this.warm, late = now - Math.max(this.there, w.from) > 3000, there = (l) => { const s = this.states.get(l.ref); return s === 'shown' || s === 'error' || s === 'suspended'; };
+    if (!late && (now - Math.max(this.there, w.at) < 90 || !w.parts[0].every(there))) return;
+    show(w.parts.shift(), false); w.at = now;
+    if (w.parts.length && !late) show(w.parts[0], true); else { this.cool(); this.welcome(now); }
+  }
+  cool() { if (!this.warm) return; this.warm = null; this.all.forEach((l) => { if (l.warm) { l.warm = false; this.see(l); } }); }
+  /* BMW's gear and drive mode: 1 there, 0 not; or they come and go with the values, "from" ms from now. Then the hole in the ground opens slowly, and the one in all layers is there only when it is open */
+  gear(open, from, ms) {
+    const l = this.ground; this.gearAt = 0; if (!open || ms) this.cr.cutout('panel', null, 0);
+    if (!ms) { this.still(l, 'u_open'); this.uniform(l, 'u_open', [open]); if (open) this.cr.cutout('panel', GEAR, 0); return; }
+    l.u.u_open = ''; l.moves.u_open = this.cr.animate(l.ref, { property: 'uniform', name: 'u_open', keys: bend([[0, 1 - open], [from + ms, open]], from), interp: 'linear', anim: l.moves.u_open }); this.gearAt = open ? mono() + from + ms : 0;
+  }
+  /* hands the light over, whole: from here on the cluster plays it by itself */
+  shine(now, name, lead) {
+    const M = name === 'in' ? light.IN : light.OUT, l = this.lamp, g = this.G.light; this.play = { name, at: now + lead, end: now + lead + M.ms };
+    this.place(l, M.box[0], M.box[1], M.box[2], M.box[3]); this.uniform(l, 'u_c', name === 'in' ? this.D.engine.b : C.copper);
+    Object.keys(M.keys).forEach((n) => { l.moves[n] = this.cr.animate(l.ref, { property: 'uniform', name: n, keys: [[0].concat(M.keys[n][0].slice(1))].concat(M.keys[n].map((k) => [k[0] + lead].concat(k.slice(1)))), interp: 'linear', anim: l.moves[n] }); });
+    g.fade.jump(1); g.goal = 1; g.vis = true; this.settle(g); g.layers.forEach((x) => this.see(x));
+  }
+  /* no light any more */
+  dim() {
+    const l = this.lamp, g = this.G.light; if (!this.play) return; this.play = null; this.cool();
+    g.fade.jump(0); g.goal = 0; this.settle(g); Object.keys(l.moves).forEach((n) => this.still(l, n)); this.all.forEach((x) => this.see(x));
+    if (this.kept) { const k = this.kept; this.kept = null; this.cover(k[0], k[1]); }
+  }
+
+  /* somebody has got in: after the light the edges grow out of its two halves, the revs sweep, and the values come */
+  welcome(now) {
+    this.shine(now, 'in', LEAD); const t = this.play.at, d = this.D.grow, r = this.D.rpm, keys = [[0, 0], [LEAD + 2450, 0]], S = (k) => k * k * (3 - 2 * k); this.bootAt = t;
+    for (let i = 1; i <= 24; i++) keys.push([LEAD + 2450 + i * 50, r4(7 * S(i <= 12 ? i / 12 : 2 - i / 12))]);
+    d.a = [0]; d.b = [1]; d.t = t + 2150; d.ms = 450; d.linear = false; d.anim = this.cr.animate(d.ref, { property: 'value', keys: [[0, 0]].concat(bend([[0, 0], [LEAD + 2600, 1]], LEAD + 2150).slice(1)), interp: 'linear', anim: d.anim });
+    r.anim = this.cr.animate(r.ref, { property: 'value', keys, interp: 'linear', anim: r.anim }); this.sweepTill = t + 3650; this.gear(1, LEAD + 2700, 700);
+  }
+  /* the engine is started while the light still plays, or BMW has something to say: the driver needs to see it now */
+  hurry(now) {
+    const g = this.G.light, d = this.D.grow, k = clamp((now - d.t) / d.ms, 0, 1), u = (now - this.bootAt - 2450) / 600, waited = this.waits();
+    if (waited) { this.play = null; this.cool(); this.boot(now); this.bootAt = now; this.gear(1); return; }
+    this.play.name = 'fast'; this.play.end = now + 260; this.bootAt = -1e9;
+    g.goal = 0; const f = g.fade.to(0, 250); if (f && f.keys) { g.busy = true; g.anim = this.cr.animate(g.value, { property: 'value', keys: f.keys, interp: 'ease_in_out', anim: g.anim }); }
+    if (k < 1) { d.a = d.b = [r4(inOut(k))]; d.ms = 0; this.turn('grow', [1], 400); }
+    if (this.sweepTill) { const v = u <= 0 || u >= 2 ? 0 : u < 1 ? u : 2 - u; this.sweepTill = 0; this.glide.from(7 * v * v * (3 - 2 * v)); this.glide.to(this.last.rpm); }
+    Object.keys(this.G).forEach((n) => { const x = this.G[n]; if (x !== g && x.busy && now < x.fade.t) { x.fade.jump(x.fade.a); x.goal = -1; } });      // whoever still waits comes now
+    if (this.gearAt) this.gear(1);
+  }
+  /* The driver has left. Not right after the theme has come: the cluster may go dark at any moment now, and the service would
+   * hold that against us. True while the light says goodbye */
+  leave(now) {
+    if (!this.play || this.play.name !== 'out') {
+      if (now - this.onAt < 12000) return false;
+      const off = (names, ms, wait) => names.forEach((n) => this.fade(this.G[n], 0, ms, wait));
+      this.dim(); this.left = true; this.bootAt = -1e9; this.quick = false; this.shine(now, 'out', 60);
+      off(['main', 'sign', 'range', 'fuel', 'cruise', 'oil', 'water', 'flake', 'ready'], 550, 110); off(['foot', 'card', 'trip', 'outside', 'mileage', 'hint', 'turn'], 500, 60); off(['glass'], 320, 560); this.gear(0, 60, 500);
+    }
+    this.tick(now); return this.play !== null;
+  }
+  get leaving() { return this.play !== null && this.play.name === 'out'; }
+
+  /* any other start: the edges grow, the revs sweep up and back, then the numbers come */
   boot(now) {
     const grow = this.D.grow, rpm = this.D.rpm, keys = [[0, 0], [750, 0]];
     for (let i = 1; i <= 22; i++) keys.push([750 + Math.round(1450 * i / 22), r4(7 * Math.sin(Math.PI * i / 22))]);
@@ -324,6 +413,7 @@ class Theme {
   apply(V) {
     if (!this.shown) return;
     const G = this.G, L = this.L, now = mono(), us = V.us, u = (what, set, a, b) => L.unit(set, us[what] ? a : b);
+    if (this.play && this.play.name === 'in' && (V.word !== 'OFF' || V.message)) this.hurry(now);
     this.tick(now);
     if (V.map !== this.map) { if (this.map !== null) this.mapAt = now; this.map = V.map; }
     const moving = now - this.mapAt < 1100, late = moving && !V.map ? 550 : 0;                   // what was there leaves first, then the map comes; and the other way round
@@ -356,7 +446,7 @@ class Theme {
     this.heat(this.oil, V.oil, this.last.over); this.heat(this.water, V.water, false); this.fade(G.oil, V.oil ? 1 : 0, 500); this.fade(G.water, V.water ? 1 : 0, 500);
     const light = of(V.light), e = this.D.engine.b; if (!this.V || light.some((v, i) => Math.abs(v - e[i]) > 0.012)) this.turn('engine', light, this.V ? 1500 : 0);
     const free = this.D.lim.b[0]; if (V.free !== free) this.turn('lim', [V.free], this.V ? 900 * Math.min(2, Math.abs(V.free - free)) : 0, true);
-    this.turn('live', [V.off ? 0.4 : 1], 400); if (V.word) { this.write(this.word, L.put('n37', V.word)); this.tint(this.word, V.word === 'OFF' ? C.soft : C.green); } this.fade(G.ready, V.word ? 1 : 0, 400); this.frost(V);
+    this.turn('live', [V.off && !this.sweepTill ? 0.4 : 1], 400); if (V.word) { this.write(this.word, L.put('n37', V.word)); this.tint(this.word, V.word === 'OFF' ? C.soft : C.green); } this.fade(G.ready, V.word ? 1 : 0, 400); this.frost(V);
 
     // foot line
     if (V.outside) {
@@ -365,7 +455,7 @@ class Theme {
     }
     this.fade(G.outside, V.outside ? 1 : 0, 500);
     if (V.mileage) this.write(this.mileage, L.icon(V.mileage.length > 6 ? 'rule258' : 'rule226') + L.icon('road') + L.put('n33', V.mileage) + u('distance', 'n33', 'mi', 'km')); this.fade(G.mileage, V.mileage ? 1 : 0, 500);
-    this.write(this.date, L.put('t22', V.date)); this.write(this.time, L.put('n33', V.time));
+    this.write(this.date, L.put('t22', V.date)); this.write(this.time, L.icon('rule166') + L.put('n33', V.time));
     if (V.message !== this.message) { this.message = V.message; this.messageAt = now; if (!V.message) { this.cr.cutout('panel', null, 1); this.hole = false; } }
     if (V.message && !this.hole && now - this.messageAt > 280) { this.hole = true; this.cr.cutout('panel', MESSAGE, 1); }
     const who = V.call || V.song, foot = !!(V.map && who && !V.message), quiet = !!(!V.map && who), card = foot && V.card;
@@ -387,11 +477,11 @@ class Theme {
     this.tint(w.num, c || C.ink); this.uniform(w.mark, 'u_c', c || C.ink); this.uniform(w.mark, 'u_i', c || C.soft); this.uniform(w.mark, 'u_z', [0, 1, 2].map((i) => (i === v.part ? 1 : 0.4))); this.uniform(w.mark, 'u_at', [Math.round(v.p * 308) / 308]);
   }
 
-  /* one snowflake in the middle of the frosted part */
+  /* one snowflake in the middle of the frosted part, while the engine runs: OFF and READY stand in its place */
   frost(V) {
     const cold = V.free < 13;
     if (cold) { const dx = Math.round(REV.u * (Math.min(V.free / 2, 6) - 3) / 2); if (dx !== this.last.dx) { this.move(this.flake, 'translate', [[0, this.last.dx, 0, 0], [this.V ? 900 : 10, dx, 0, 0]]); this.last.dx = dx; } }
-    this.fade(this.G.flake, !cold || this.last.over ? 0 : V.off ? 0.4 : 1, this.last.over ? 180 : 600);
+    this.fade(this.G.flake, !cold || this.last.over || V.off ? 0 : 1, this.last.over ? 180 : 600);
   }
 
   /* the phone's map under our own layers. It is always asked for in the full size, the layout of cluster-map-layouts.json;
@@ -431,7 +521,7 @@ class Theme {
   /* the cover behind the music. It is made when it is about to be seen, so it costs nothing while the map is there. A new one
    * goes into the picture that does not show, and the two blend; one that comes during that waits for the end of it */
   backdrop(on, ms, wait) {
-    const B = this.back, g = this.G.scene, mix = this.D.mix; on = on && B.picture !== null;
+    const B = this.back, g = this.G.scene, mix = this.D.mix; on = on && B.picture !== null && !(this.play && this.play.name === 'in' && mono() < this.bootAt + 3650);      // no large picture on the line while something moves
     if (on && B.made !== B.picture && mix.ms === 0) {
       const to = g.vis ? 1 - mix.b[0] : mix.b[0], t = mono(); this.cr.pixels(this.backs[to], null, behind.backdrop(B.picture));
       if (!B.made) this.log.info('theme: a cover for behind the music, made in ' + Math.round(mono() - t) + ' ms'); B.made = B.picture;
@@ -465,6 +555,7 @@ class Theme {
 
   /* the song's cover in its three sizes; a drawn tile for songs and stations without one, and nothing behind them */
   cover(picture, radio) {
+    if (this.play && this.play.at) { this.kept = [picture, radio]; return; }                      // when the light has gone
     this.back.picture = picture || null;
     const out = Buffer.alloc(ART[0] * ART[1] * 4);
     Object.keys(COVER).forEach((k) => { const c = COVER[k], n = c[2], px = picture ? jpeg.scaleCrop(picture, n, n) : this.tile(radio ? 'radio' : 'note', n); for (let y = 0; y < n; y++) px.copy(out, ((c[1] + y) * ART[0] + c[0]) * 4, y * n * 4, (y + 1) * n * 4); });
@@ -478,6 +569,10 @@ class Theme {
 
   /* finished fades and dials */
   tick(now) {
+    if (this.waits()) this.warmUp(now);
+    if (this.play && this.play.at && now >= this.play.end) this.dim();
+    if (this.gearAt && now >= this.gearAt) this.gear(1);
+    Object.keys(this.G).forEach((k) => { const g = this.G[k]; if (g.due && now >= g.due) this.reveal(g); });
     Object.keys(this.G).forEach((k) => { const g = this.G[k]; if (g.busy && g.fade.done()) this.settle(g); });
     Object.keys(this.D).forEach((k) => { const d = this.D[k]; if (d.ms > 0 && now >= d.t + d.ms) this.fix(d); });
     if (this.sweepTill && now >= this.sweepTill) { this.sweepTill = 0; this.glide.from(0); this.glide.to(this.last.rpm); }

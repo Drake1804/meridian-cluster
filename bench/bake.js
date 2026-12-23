@@ -141,6 +141,7 @@
   // the mileage's icon, as large as the ones in the cells and a little greyer than its number, and the thin line under it
   ICONS.road = next; glyph('N', next++, 54, (c) => draw32(c, 1, -33, 44, '#fff', ICON.road), 0.84);
   [226, 258].forEach((w) => { ICONS['rule' + w] = next; glyph('N', next++, 0, (c) => { c.fillStyle = '#fff'; c.fillRect(4, 20, w, 2.4); }, 0.3); });
+  ICONS.rule166 = next; glyph('N', next++, 0, (c) => { c.fillStyle = '#fff'; c.fillRect(1, 11, 166, 2.4); }, 0.3);      // and the line under the time
 
   /* ---------- cells: pictures the shaders colour ---------- */
   const cells = {};
@@ -157,6 +158,12 @@
   cell('trip', 340, 26, (c) => { ['Trip', 'Driving time'].forEach((s, i) => words(c, s, 2 + i * 180, 19, 500, 22)); });
   cell('limit', 56, 30, (c) => { words(c, 'SPEED', 28, 12, 700, 14, false, 'center'); words(c, 'LIMIT', 28, 26, 700, 14, false, 'center'); });
   cell('revs', 392, 30, (c) => { for (let v = 1; v <= 7; v++) words(c, String(v), 25 + (v - 1) * 57, 25, 500, 27, true, 'center'); });
+  // the name, for the moment the driver gets in: wide apart, and once more as its own glow, a quarter as large
+  const NAME = Array.from('MERIDIAN'), PX = 54, GAP = PX * 0.46; T.setTransform(1, 0, 0, 1, 0, 0); T.font = '500 expanded ' + PX + 'px ' + WIDE;
+  const wd = NAME.map((c) => T.measureText(c).width), nameW = Math.ceil((wd.reduce((a, b) => a + b, 0) + GAP * (NAME.length - 1)) / 2) * 2 + 4;
+  const name = (c, x, y) => { x += (nameW - wd.reduce((a, b) => a + b, 0) - GAP * (NAME.length - 1)) / 2; NAME.forEach((ch, i) => { words(c, ch, x, y, 500, PX, true); x += wd[i] + GAP; }); };
+  cell('word', nameW, 44, (c) => name(c, 0, 40));
+  const SW = Math.ceil((nameW + 96) / 8) * 2, SH = 36; cell('wordsoft', SW, SH, (c) => { const l = document.createElement('canvas'); l.width = SW * 4; l.height = SH * 4; const g = l.getContext('2d'); g.filter = 'blur(11px)'; name(g, SW * 2 - nameW / 2, SH * 2 + 18); c.imageSmoothingQuality = 'high'; c.drawImage(l, 0, 0, SW, SH); });
   const phone = (name, r) => { const n = Math.ceil(r * 1.6 / 2) * 2; cell(name, n, n, (c) => { handset(c, n / 2, n / 2, r, 'rgba(0,0,0,0)', '#fff'); }); };
   phone('phone25', 24.84); phone('phone38', 38.48); phone('phone84', 84);
   const NOTE = (c) => { c.lineWidth = 2.2; c.beginPath(); c.moveTo(12.6, 22.4); c.lineTo(12.6, 8.4); c.lineTo(23.2, 6.2); c.lineTo(23.2, 20.2); c.stroke(); c.beginPath(); c.ellipse(9.9, 22.6, 3.2, 2.6, -0.3, 0, 7); c.fill(); c.beginPath(); c.ellipse(20.5, 20.4, 3.2, 2.6, -0.3, 0, 7); c.fill(); };

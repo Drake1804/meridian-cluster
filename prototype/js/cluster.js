@@ -72,7 +72,8 @@
 
   /* ---------- one glass panel ----------
    * x, y: top corner of the bright edge. side 1: edge on the left, leaning like "\". side -1: the mirror image.
-   * run: 1 = the far side runs out into the dark, 0 = a closed card. grow: 0..1, the edge rises from the bottom. */
+   * run: 1 = the far side runs out into the dark, 0 = a closed card. grow: 0..1, the edge rises from the bottom.
+   * bare: the glass without its edge, as the welcome needs it while the edge is still on its way. */
   function glass(ctx, o) {
     const T = o.edge || 11, x = o.x, y = o.y, w = o.w, h = o.h, d = h * LEAN, g = o.grow === undefined ? 1 : o.grow, c = o.light;
     ctx.save();
@@ -93,6 +94,7 @@
     ctx.fillStyle = f; ctx.fillRect(x + T, y, w * 0.8, 1.4);
     f = ctx.createLinearGradient(x + d, 0, x + d + w * 0.92, 0); f.addColorStop(0, rgba(c, 0.95)); f.addColorStop(0.5, rgba(c, 0.5)); f.addColorStop(1, rgba(c, 0));
     ctx.fillStyle = f; ctx.fillRect(x + d + T - 2, y + h - 2.2, w * 0.92, 2.2);
+    if (o.bare) { ctx.restore(); return; }
     // the edge itself
     const top = y + h * (1 - g);
     ctx.save(); ctx.beginPath(); ctx.rect(x - 40, top, w + d + 80, h + 40); ctx.clip();
@@ -370,7 +372,7 @@
       }
     }
     if (k.cold > 0 && this.frostX) {            // one snowflake in the middle of the frosted part
-      ctx.globalAlpha = ease(k.cold) * live * txt * (1 - over); icon(ctx, 'flake', this.frostX - 13, R.y + R.h / 2 - 13, 26, '#eaf6ff');
+      ctx.globalAlpha = ease(k.cold) * live * txt * (1 - over) * (1 - ease(k.off)); icon(ctx, 'flake', this.frostX - 13, R.y + R.h / 2 - 13, 26, '#eaf6ff');
     }
     if (rpm > 0.02 && m.boot > 0.7) {           // the front edge stands a little proud of the bar: this is the needle
       const e = 8, c = over > 0.5 ? AMBER : rpm > red ? RED : WHITE;
@@ -383,7 +385,7 @@
       text(ctx, String(v), at(v) - 7, 441, 27, 500, v > red ? '#ff7568' : cold ? C.ice : C.ink, 'center', true);
     }
     ctx.globalAlpha = txt * ease(k.off);        // engine off at a light: zero revs on purpose
-    if (k.off > 0) text(ctx, 'READY', at(top / 2) + R.h * LEAN / 2, R.y + 42, 37, 500, C.green, 'center', true);
+    if (k.off > 0) text(ctx, m.word || 'READY', at(top / 2) + R.h * LEAN / 2, R.y + 42, 37, 500, m.word === 'OFF' ? C.soft : C.green, 'center', true);
     ctx.globalAlpha = txt;
     const deg = (c) => String(Math.round(m.us ? c * 1.8 + 32 : c)), u = m.us ? '°F' : '°C', y = ROW.panel;
     heat(ctx, { x: COL.c, y, icon: 'oil', num: deg(m.oilC), unit: u, c: m.oilC, min: -10, warm: 79, high: 122, max: 130, end: 138, alarm: over });
@@ -559,5 +561,5 @@
   };
 
   window.Theme = Theme;
-  window.CLUSTER = { W, H, HOOD, ZONES, WING, FACE, C, face };
+  window.CLUSTER = { W, H, HOOD, ZONES, WING, FACE, C, face, REV, LEAN, COPPER, RED, WHITE, MAPFONT, glass, slab, text, value, wide, blend, rgba };
 })();

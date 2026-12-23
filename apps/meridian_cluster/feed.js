@@ -5,6 +5,7 @@
  * of every signal goes to the app's log as it came, so that a drive shows what this car really has.
  *
  * Switched off, the car's units go to sleep one after the other. As long as somebody sits in it, the last values stay.
+ * Who gets in finds them asleep: the speed is 0 then until the car says another one, everything else waits for its value.
  *
  *   const feed = new Feed({ signals, log, onSpeed, onRpm });
  *   feed.start(); feed.tick(); feed.car.oil ... feed.speed(), feed.rpm() */
@@ -21,7 +22,7 @@ const scaled = (v, factor, none) => { const n = num(v); return n === null || n <
 
 const CONDITION = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5, PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
 const ON = [7, 8, 10];                                       // the ignition is on, the engine starts, ready to drive
-const INSIDE = [12, 5];                                      // being switched off, and off with somebody in the car. 1 to 3: nobody is in it
+const INSIDE = [12, 5], LEFT = [1, 2, 3];                    // being switched off, and off with somebody in the car. Then: nobody is in it
 const STAY = 1800000;                                        // half an hour: the car calls itself left after some minutes. This is for one that never says so
 const STAGE = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
 
@@ -91,6 +92,7 @@ class Feed {
     this.modeSeen = null; this.modeAt = 0; this.ticked = 0;
     this.gone = {};                                          // since when a value has not come any more that is still in car
     this.off = null; this.vague = false;                     // off: since when the car is switched off with somebody in it. vague: its last word about that was no word
+    this.came = false; this.was = null; this.turned = -1e9;  // came: somebody has got in and has not seen the theme yet. was: the car's last word about its state, turned: when that changed
   }
 
   start() {
@@ -154,11 +156,18 @@ class Feed {
 
   /* the car's own state. Once it is off, "no value" does not mean that it is on again */
   state(n) {
-    const c = this.car; this.vague = n === null; if (n === null && this.isOff()) return;
-    c.condition = n; if (INSIDE.indexOf(n) < 0) this.off = null; else if (!this.off) this.off = { at: mono(), wall: Date.now() };
+    const c = this.car, now = mono(); this.vague = n === null; if (n === null && this.isOff()) return;
+    if (n !== c.condition) this.turned = now; c.condition = n;
+    if (INSIDE.indexOf(n) >= 0) { if (!this.off) this.off = { at: now, wall: Date.now() }; }
+    else if (this.off) { this.off = null; Object.keys(this.gone).forEach((k) => { this.gone[k] = now; }); }      // its units wake up now: what they said last holds for a moment more
+    if (n === null) return;
+    this.came = n === 5 && (this.came || this.was === null || LEFT.indexOf(this.was) >= 0); this.was = n;
+    if (this.came && c.kmh === null) { c.kmh = 0; this.gone.kmh = now; }       // the speed may still sleep. Switched off, the car stands
   }
   isOff() { const n = this.car.condition; return n !== null && ON.indexOf(n) < 0; }
   still() { const v = this.car.kmh; return v !== null && v < 3; }
+  /* the driver has got out. The speed may be asleep by then, but it must not roll */
+  left() { const v = this.car.kmh; return LEFT.indexOf(this.car.condition) >= 0 && (v === null || v < 3); }
   /* switched off, standing, and somebody still in it. By two clocks: one of them does not count the hours the head unit sleeps */
   resting() { const o = this.off; return o !== null && this.still() && mono() - o.at < STAY && Math.abs(Date.now() - o.wall) < STAY; }
 

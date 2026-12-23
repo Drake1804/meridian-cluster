@@ -4,6 +4,11 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.12**
+
+- **A welcome and a goodbye.** When you get in, a line of light rises in the dark and parts, and its two halves become the edges of the panels. Then the revs sweep, the numbers come, and last the map. It takes about four seconds. Start the engine earlier and it is over at once. When you leave the car, the edges close over the map and sink into a last spark.
+- **Meridian comes up when you get in.** Until now BMW's gauges stayed until the ignition was on. Now Meridian takes over about two seconds after you get in, with OFF in the rev counter, and stays through the start. When the car counts as occupied is up to BMW. If you chose certain drive modes for Meridian, it only comes in those.
+
 **New in 0.1.11**
 
 - **Fixed: covers go to their own song.** After a station or song without a cover, the next one could be left without its own. A quick skip could keep the last song's cover, and a station could show the phone's.

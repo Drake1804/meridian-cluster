@@ -1,7 +1,7 @@
 'use strict';
 /* model.js - from what the car and the phone say to what the theme shows. Decisions only: nothing is drawn here.
  *
- *   model.why(on)   '' while the theme may show, or the reason why BMW's own gauges are there. on: it is there now
+ *   model.why(on, lit, trouble)   '' while the theme may show, or the reason why BMW's own gauges are there. on: it is there now
  *   model.speed()   { n, fast }, asked with every new speed
  *   model.revs()    { rpm, over }, asked with every new rev value
  *   model.view()    everything else, about ten times a second */
@@ -54,11 +54,17 @@ class Model {
   us(what) { return this.o.set('unit_' + what) !== 'metric'; }
   metric() { return UNITS.every((k) => this.o.set(k) === 'metric'); }
 
-  /* Switched off, the theme stays until the driver has left. But it only stays, it does not come: the cluster may go dark at
-   * any moment, and the drawing service takes layers that come just before that for the reason. */
-  why(on) {
-    const F = this.o.feed, c = F.car, m = this.o.set('modes');
-    if (F.isOff()) return on && F.resting() ? '' : 'the car is off';
+  /* Switched off, the theme stays until the driver has left, and it comes when somebody gets in: once each time, and only onto
+   * a cluster that has settled. For the cluster may go dark at any moment, and the drawing service takes layers that came less
+   * than ten seconds before that for the reason. Twice in ten minutes, and it locks the app out until the car has slept. So
+   * after one such loss (trouble) the theme does not come onto a switched off car, and waits a little when it is started.
+   * lit: for how many ms the cluster has been lit, -1 while it is dark */
+  why(on, lit, trouble) {
+    const F = this.o.feed, c = F.car, m = this.o.set('modes'), calm = Math.min(lit, mono() - F.turned);
+    if (F.isOff()) {
+      if (!F.resting()) return 'the car is off'; if (on) return ''; if (!F.came) return 'the car is off';
+      if (trouble) return 'the car is off, and the cluster went dark a moment ago'; if (calm < 2000) return 'you have just got in';
+    } else if (!on && trouble && calm < 5000) return 'the cluster went dark a moment ago';
     if (F.speed() === null) return 'no speed from the car';
     if (m === 'sport' && c.sport !== true) return 'only in Sport'; if (m === 'calm' && c.sport === true) return 'not in Sport';
     return '';

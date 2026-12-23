@@ -31,8 +31,8 @@ const call = (method, p, o) => new Promise((ok, no) => {
 const pixels = (ref) => new Promise((ok, no) => { http.get({ host: '127.0.0.1', port: PORT, path: '/px/' + ref }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => ok(Buffer.concat(b))); }).on('error', no); });
 const car = (o) => call('POST', '/car', o), cr = (o) => call('POST', '/cr', o), app = (o) => call('POST', '/app', o), set = (o) => app({ set: o });
 const still = (o) => car({ still: Object.assign({ kmh: 45, rpm: 1650 }, o) });
-const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.map.shows; see.made = r.map.made.join(); see.quiet = r.quiet; see.stats = r.stats; see.refused = r.refused; return see; };
-const show = (s) => { const c = Object.assign({}, s); ['alpha', 'wide', 'stats', 'refused', 'app', 'moves'].forEach((k) => delete c[k]); return JSON.stringify(c); };
+const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.map.shows; see.made = r.map.made.join(); see.quiet = r.quiet; see.panel = r.panel; see.pixelAt = r.pixelAt; see.lamp = eyes.lamp(r.scene); see.stats = r.stats; see.refused = r.refused; return see; };
+const show = (s) => { const c = Object.assign({}, s); ['alpha', 'wide', 'stats', 'refused', 'app', 'moves', 'lamp'].forEach((k) => delete c[k]); return JSON.stringify(c); };
 
 /* waits until f holds, or says what there was instead */
 async function until(what, f, ms) {
@@ -362,8 +362,8 @@ const says = (condition) => car({ raw: [[I.cond, 'VehicleCondition', { statusCon
 const PARKED = { theme: true, speed: '0', ready: ['OFF', 'soft'], 'dial.live': 0.4, 'dial.rpm': 0, range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', mileage: '<road>24,318 mi', average: '24.8 mpg', hint: null };
 test('off: the theme stays until the driver has left', async () => {
   await still({ kmh: 0, rpm: 0 }); await reads({ ready: ['READY', 'green'] }); await still({ kmh: 0, rpm: 0, condition: 12 }); await reads(Object.assign({ map: true }, PARKED)); await still({ kmh: 0, rpm: 0, condition: 5 });
-  await stays('the theme, with OFF', (s) => !fits(s, PARKED).length, 4000); await still({ kmh: 0, rpm: 0, condition: 3 }); await reads(NOTHING, 1500); await stays('BMW’s own gauges', (s) => !s.theme, 1500);
-  await still({ kmh: 0, rpm: 0, condition: 5 }); await stays('BMW’s own gauges, back in the car', (s) => !s.theme, 2000); await still({ kmh: 0, rpm: 650, condition: 8 }); await reads({ theme: true, ready: null }); await still({}); await reads(DRIVE);
+  await stays('the theme, with OFF', (s) => !fits(s, PARKED).length, 4000); await still({ kmh: 0, rpm: 0, condition: 3 }); await reads(NOTHING, 5000); await stays('BMW’s own gauges', (s) => !s.theme, 1500);
+  await still({ kmh: 0, rpm: 650, condition: 8 }); await reads({ theme: true, ready: null }); await still({}); await reads(DRIVE);
 });
 test('off: music goes on, and the engine starts again', async () => {
   const M = { kmh: 0, rpm: 0, map: false, phone: false, guided: false, turn: null }; await still(M); await reads({ 'big.title': 'Paper Lanterns', 'on.back': true, ready: 'READY' }, 8000);
@@ -373,7 +373,7 @@ test('off: its units fall asleep one after the other', async () => {
   const asleep = [[I.v2, 'statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 }], [I.cds, 'statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 65535 }], [I.cds, 'statusEngineTemperature', { temperatureEngineDrive: 255, temperatureEngineOilDrive: 255 }], [I.env, 'ExteriorTemperature', { temperatureExterior: 255 }],
     [I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: 255, range: 4095, mileageKilometre: 16777215 }], [I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: 4095 }]];
   await still({ kmh: 0, rpm: 0 }); await reads({ ready: 'READY' }); await car({ raw: asleep }); await wait(1200); await says('FAHRBEREITSCHAFT_BEENDEN'); await reads(PARKED, 1500); await says('WOHNEN'); await stays('every number', (s) => !fits(s, PARKED).length, 4000);      // the word that it is off comes last
-  await says(15); await stays('the theme, without a word from the car', (s) => !fits(s, PARKED).length, 1500); await says('PARKEN_BN_IO'); await reads(NOTHING, 1500); await says(15); await stays('BMW’s own gauges', (s) => !s.theme, 2000);
+  await says(15); await stays('the theme, without a word from the car', (s) => !fits(s, PARKED).length, 1500); await says('PARKEN_BN_IO'); await reads(NOTHING, 5000); await says(15); await stays('BMW’s own gauges', (s) => !s.theme, 2000);
   await still({}); await reads(DRIVE);
   const L = [I.v2, I.cds, I.env, I.kombi, I.cond]; await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); for (const i of L) await app({ down: i, on: true }); await stays('every number, all services gone', (s) => !fits(s, PARKED).length, 4000);
   for (const i of L) await app({ down: i, on: false }); await still({}); await reads(DRIVE, 9000);
@@ -383,9 +383,9 @@ test('off: the cluster goes dark', async () => {
   await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await cr({ screen: false }); await reads(NOTHING, 1500); await cr({ screen: true }); await stays('BMW’s own gauges', (s) => !s.theme, 2000); await still({}); await reads(DRIVE);
   await cr({ screen: false }); await stays('the theme, on the road', (s) => s.theme, 1500); await cr({ screen: true });
 });
-test('off: it only stays, it does not come', async () => {
+test('off: once gone it does not come back by itself', async () => {
   await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await cr({ cut: true }); await until('nothing', (s) => !s.theme, 3000); await wait(3000); await stays('BMW’s own gauges', (s) => !s.theme, 2500);
-  await app({ restart: true }); await wait(2500); await stays('BMW’s own gauges', (s) => !s.theme, 2500); await still({}); await reads(DRIVE, 9000);
+  await still({}); await reads(DRIVE, 9000);
 }, { lines: /lost the cluster renderer/ });
 test('off: it rolls, or drives without a word that it is on', async () => {
   await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await still({ kmh: 12, rpm: 0, condition: 5 }); await reads(NOTHING, 1500); await says(15); await reads({ theme: true, speed: '9', ready: null }, 3000); await still({}); await reads(DRIVE);
@@ -394,6 +394,105 @@ test('off: a car that never says that it was left', async () => {
   const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }), on = (what, is) => { if (f.resting() !== is) throw new Error(what + ': ' + (is ? 'should stay' : 'should have left')); };
   f.put('kmh', 0); f.state(10); on('on', false); f.state(12); on('just off', true); f.state(5); f.off.at -= 1700000; f.off.wall -= 1700000; on('28 minutes', true); f.state(null); on('no word', true);
   f.off.at -= 200000; on('half an hour', false); f.off.at += 200000; f.off.wall -= 40000000; on('the head unit slept', false); if (!f.isOff()) throw new Error('it is still off'); f.state(8); if (f.isOff() || f.off) throw new Error('it is on');
+});
+
+/* ---------- somebody gets in ---------- */
+const AWAY = { kmh: 0, rpm: 0, condition: 3 }, SEATED = { kmh: 0, rpm: 0, condition: 5 }, leave = async () => { await still(AWAY); await reads(NOTHING, 5000); await wait(600); };
+test('in: the theme comes, and stays when the car is started', async () => {
+  await leave(); await still(SEATED); await stays('BMW’s own gauges, for a moment', (s) => !s.theme, 1500); await reads(Object.assign({ map: true }, PARKED), 9000); await stays('the theme, with OFF', (s) => !fits(s, PARKED).length, 3000); await still(Object.assign({}, SEATED, { oil: 14, water: 14 })); await reads({ ready: ['OFF', 'soft'], oil: ['57°F', 'ice'], 'dial.lim': 6, flake: null }, 6000);          // a cold engine: the frosted part, but no snowflake beside OFF
+  await still({ kmh: 0, rpm: 0, condition: 7 }); await stays('the theme, ignition on', (s) => s.theme && s.speed === '0', 1500); await still({ kmh: 0, rpm: 650, condition: 8 }); await stays('the theme, starting', (s) => s.theme && s.speed === '0', 1500);
+  await still({ kmh: 0, rpm: 650 }); await reads({ theme: true, ready: null, 'dial.live': 1 }); await still({}); await reads(DRIVE);
+});
+test('in: and out again, at once and later', async () => {
+  await leave(); await still(SEATED); await wait(900); await still(AWAY); await stays('BMW’s own gauges', (s) => !s.theme, 3000);
+  await still(SEATED); await reads(PARKED, 9000); await still(AWAY); await reads(NOTHING, 1500); await stays('BMW’s own gauges', (s) => !s.theme, 2500); await still(SEATED); await reads(PARKED, 9000); await still({}); await reads(DRIVE);
+});
+test('in: the car’s units still sleep', async () => {
+  const asleep = { speed: true, rpm: true, temps: true, out: true, fuel: true, average: true, gear: true }, EMPTY = { theme: true, speed: '0', ready: ['OFF', 'soft'], oil: null, water: null, range: null, outside: null, mileage: null, average: null };
+  await still(AWAY); await car({ set: { missing: asleep } }); await app({ restart: true }); await wait(2500); await stays('BMW’s own gauges, nobody in it', (s) => !s.theme, 1500);
+  await still(SEATED); await reads(EMPTY, 9000); await stays('the theme, with what there is', (s) => !fits(s, EMPTY).length, 3500);
+  await still({ kmh: 0, rpm: 650, condition: 8 }); await stays('the theme, its speed not there yet', (s) => s.theme && s.speed === '0', 1700); await car({ set: { missing: {} } }); await stays('the theme, now with a speed', (s) => s.theme, 2500); await still({}); await reads(DRIVE);
+  await still(AWAY); await car({ set: { missing: asleep } }); await app({ restart: true }); await wait(2500); await still(SEATED); await reads(EMPTY, 9000); await still({ kmh: 0, rpm: 650, condition: 10 }); await reads(NOTHING, 5000);      // a car that never gives a speed
+  await car({ set: { missing: {} } }); await still({}); await reads(DRIVE, 6000);
+});
+test('in: the head unit starts with somebody in the car', async () => { await still(SEATED); await app({ restart: true, noScreens: true }); await reads(PARKED, 9000); await still({}); await app({ restart: true, noScreens: false }); await reads(DRIVE, 9000); });
+test('in: the cluster is not lit yet', async () => {
+  await leave(); await cr({ screen: false }); await still(SEATED); await stays('nothing', (s) => !s.theme, 3500); await cr({ screen: true }); await stays('BMW’s own gauges, until it has settled', (s) => !s.theme, 1500); await reads(PARKED, 8000); await still({}); await reads(DRIVE);
+});
+test('in: only in the drive modes that are set, and not with another theme', async () => {
+  await leave(); await set({ modes: 'sport' }); await still(SEATED); await stays('BMW’s own gauges, not in Sport', (s) => !s.theme, 4000); await set({ modes: 'all' }); await reads(PARKED, 7000);
+  await leave(); await cr({ others: { some_theme: 9 } }); await wait(4500); await still(SEATED); await stays('the other theme', (s) => !s.theme, 4500); await cr({ others: {} }); await still({}); await reads(DRIVE, 9000);
+});
+test('in: one try, and the drawing service never locks the app out', async () => {
+  await leave(); await cr({ guard: true });
+  try {
+    await still(SEATED); await reads(PARKED, 9000); await cr({ screen: false }); await reads(NOTHING, 1500); await wait(1500); await cr({ screen: true }); await stays('BMW’s own gauges, sitting in the car', (s) => !s.theme, 4500);      // the first strike
+    await leave(); await still(SEATED); await stays('BMW’s own gauges, in again within ten minutes', (s) => !s.theme, 5000); await cr({ screen: false }); await wait(500); await cr({ screen: true });      // dark once more, but not with the theme on it
+    await still({ kmh: 0, rpm: 650, condition: 8 }); await stays('BMW’s own gauges, until it has settled', (s) => !s.theme, 3500); await cr({ screen: false }); await wait(500); await cr({ screen: true }); await stays('BMW’s own gauges, from then on', (s) => !s.theme, 3500); await reads({ theme: true, speed: '0', ready: null }, 5000);
+    await still({}); await reads(DRIVE); await cr({ guard: false });
+    await leave(); await still(SEATED); await reads(PARKED, 9000); await still({}); await reads(DRIVE);      // the service has forgotten it
+  } finally { await cr({ guard: false }); }
+});
+test('in: what counts as getting in', async () => {
+  const ways = [[[3, 5], true], [[2, 5], true], [[1, 3, 5], true], [[5], true], [[null, 5], true], [[3, null, 5], true], [[5, 5], true], [[10, 12, 5], false], [[10, 5], false], [[10, null, 5], false], [[3, 5, 3], false], [[3, 5, 8], false], [[3, 5, 7, 12, 5], false], [[3, 12], false]];
+  ways.forEach((w) => { const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }); w[0].forEach((n) => f.state(n)); if (f.came !== w[1]) throw new Error(w[0].join(' > ') + ' should ' + (w[1] ? '' : 'not ') + 'count'); });
+  const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }); f.state(3); f.state(5); if (f.speed() !== 0 || !f.resting()) throw new Error('no speed yet: the car stands'); f.came = false; f.state(5); if (f.came) throw new Error('said again is not in again');
+  f.put('kmh', 20); if (f.resting()) throw new Error('it rolls');
+  const g = new Feed({ log: { info() {} }, signals: {}, cruise: {} }); [[10, 0, false], [12, 0, false], [5, 0, false], [3, 0, true], [3, null, true], [2, null, true], [3, 12, false], [8, 0, false]].forEach((w) => { g.state(w[0]); g.put('kmh', w[1]); if (g.left() !== w[2]) throw new Error('state ' + w[0] + ' at ' + w[1] + ' km/h ' + (w[2] ? 'is' : 'is not') + ' having left'); });
+});
+
+/* ---------- the light that welcomes, and the one that says goodbye ---------- */
+const lit = (s) => s.on.light === true, LIGHTS = ['u_line', 'u_beam', 'u_ray', 'u_glow'];
+/* somebody has driven for a while and leaves: only then the next one to get in is welcomed at once */
+const away = async () => { await reads(DRIVE); await wait(12500); await leave(); };
+/* it is with the cluster whole, before it begins: four lists of keys, sent at the same moment, that nobody touches until it is over */
+const whole = (s, ms) => {
+  const L = LIGHTS.map((n) => s.lamp[n]); if (L.some((x) => !x)) throw new Error('the light is not whole: ' + Object.keys(s.lamp));
+  if (Math.max(...L.map((x) => x.at)) - Math.min(...L.map((x) => x.at)) > 25) throw new Error('its parts do not start together: ' + L.map((x) => x.at - L[0].at)); L.forEach((x, i) => { if (x.end !== ms || x.interp !== 'linear' || x.keys > 120) throw new Error(LIGHTS[i] + ': ' + JSON.stringify(x)); });
+  return L.map((x) => x.at).join();
+};
+/* what is seen from now on until f holds: [[ms, what the driver sees], ...] */
+const film = async (f, ms) => { const t0 = Date.now(), all = []; for (;;) { const s = await look(); all.push([Date.now() - t0, s]); if (f(s)) return all; if (Date.now() - t0 > ms) throw new Error('it never ended\n      ' + show(s)); await wait(40); } };
+const first = (all, what, f) => { const x = all.filter((e) => f(e[1]))[0]; if (!x) throw new Error('never seen: ' + what); return x[0]; };
+test('light: it welcomes', async () => {
+  await away(); await still(SEATED); await stays('BMW’s own gauges, for a moment', (s) => !s.theme, 1500); const all = await film((s) => !lit(s) && s.map && !fits(s, PARKED).length, 9000), on = first(all, 'the light', lit), at = (what, f) => first(all, what, f) - on, during = all.filter((e) => lit(e[1]));
+  const id = whole(during[0][1], 4200); if (during.some((e) => whole(e[1], 4200) !== id)) throw new Error('it was sent again while it played'); if (during.some((e) => e[1].pixelAt > Date.now() - (Date.now() - during[0][1].lamp.u_line.at) + 50)) throw new Error('pictures went to the cluster while it played');
+  if (all.some((e) => e[0] < on && (e[1].speed || e[1].holes || e[1].dial.grow > 0))) throw new Error('something came before the light'); const dark = first(all, 'the black ground', (s) => s.on.ground); if (on - dark < 200) throw new Error('BMW’s gauges were still to be seen ' + (on - dark) + ' ms before the light');
+  const T = { 'the panels': at('the panels', (s) => s.dial.grow > 0.3), 'the speed': at('the speed', (s) => s.speed === '0'), 'the revs at 7': at('the revs at 7', (s) => s.dial['rpm'] > 6.6), 'the range': at('the range', (s) => !!s.range), 'BMW’s gear': at('BMW’s gear', (s) => s.holes === HOLE), 'the map': at('the map', (s) => s.map), OFF: at('OFF', (s) => !!s.ready) }, S = { 'the panels': 2540, 'the speed': 2830, 'the revs at 7': 3190, 'the range': 3050, 'BMW’s gear': 3600, 'the map': 4260, OFF: 3950 };
+  Object.keys(S).forEach((k) => { if (Math.abs(T[k] - S[k]) > 450) throw new Error(k + ' after ' + T[k] + ' ms, not about ' + S[k] + ': ' + JSON.stringify(T)); });
+  await reads({ 'on.light': undefined, holes: HOLE, 'dial.grow': 1 }); await still({}); await reads(DRIVE);
+});
+test('light: it waits until the cluster has everything', async () => {
+  await away(); await wait(2600); await cr({ load: 1200, late: 900 }); await still(SEATED); const all = await film(lit, 9000), up = first(all, 'the picture on the cluster', (s) => s.panel === 'shown'), on = first(all, 'the light', lit); await cr({ load: 250, late: 0 });
+  if (on - up < 1100) throw new Error('it began ' + (on - up) + ' ms after the picture, some layers were not there yet'); if (on - up > 2600) throw new Error('it waited too long: ' + (on - up)); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
+  await away(); await wait(2600); await cr({ late: 20000 }); await still(SEATED); await until('the light all the same, a layer never comes', lit, 9000); await cr({ late: 0 }); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
+});
+test('light: the engine is started before it is over', async () => {
+  for (const ms of [100, 1000, 2600]) {
+    await away(); await still(SEATED); await until('the light', lit, 7000); await wait(ms); await still({ kmh: 0, rpm: 650, condition: 8 }); await reads({ speed: '0', range: '312 mi', oil: '214°F', holes: HOLE, ready: null, 'on.light': undefined, 'dial.grow': 1 }, 1600); await until('the map', (s) => s.map, 4000); await stays('the theme', (s) => s.theme && !lit(s) && s.speed === '0' && s.dial.rpm < 1.2, 1500); await still({}); await reads(DRIVE);
+  }
+  await away(); await wait(2600); await cr({ load: 1500 }); await still(SEATED); await until('the theme, still loading', (s) => s.theme, 5000); await wait(300); await still({ kmh: 0, rpm: 650, condition: 8 }); await stays('no light', (s) => !lit(s), 1500); await cr({ load: 250 }); await reads({ speed: '0', holes: HOLE, ready: null, 'dial.grow': 1 }, 3000); await still({}); await reads(DRIVE);
+});
+test('light: BMW has a message', async () => {
+  await away(); await still(SEATED); await until('the light', lit, 7000); await wait(700); await still(Object.assign({ message: true }, SEATED)); await reads({ holes: HOLE + ' + ' + BOX, 'on.light': undefined, speed: '0' }, 1500); await still({ message: false }); await reads(DRIVE); await wait(12500);
+  await still(Object.assign({ message: true }, AWAY)); await reads(NOTHING, 1000); await still({ message: false }); await away(); await still(Object.assign({ message: true }, SEATED)); const all = await film((s) => s.theme && !!s.speed, 7000); if (all.some((e) => lit(e[1]))) throw new Error('no light with a message there'); await still({ message: false }); await reads(DRIVE);
+});
+test('light: it says goodbye', async () => {
+  await reads(DRIVE); await wait(12500); await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await still(AWAY); const all = await film((s) => !s.theme, 6000), on = first(all, 'the light', lit), end = all[all.length - 1][0], during = all.filter((e) => lit(e[1])), id = whole(during[0][1], 3460);
+  if (during.some((e) => whole(e[1], 3460) !== id)) throw new Error('it was sent again while it played'); if (on > 600 || end - on < 3000 || end - on > 4200) throw new Error('it came after ' + on + ' ms and took ' + (end - on)); const gone = first(all, 'no values', (s) => !s.speed && !s.range && !s.oil && !s.mileage && !s.time && !s.holes); if (gone - on > 1100) throw new Error('the values were there for ' + (gone - on) + ' ms');
+  if (!during.every((e) => e[1].hosted)) throw new Error('the map went before the light had covered it'); await stays('BMW’s own gauges', (s) => !s.theme, 1500);
+  await still(SEATED); await until('the light, though it was only a moment', lit, 7000); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
+});
+test('light: the goodbye is cut short', async () => {
+  const go = async () => { await reads(DRIVE); await wait(12500); await still(AWAY); await until('the light', lit, 1500); await wait(700); };
+  await go(); await still(SEATED); await reads(NOTHING, 600); await until('the light, somebody is back', lit, 7000); await reads(PARKED, 7000); await still({});
+  await go(); await still({ kmh: 0, rpm: 650, condition: 8 }); await reads({ theme: true, speed: '0', range: '312 mi', 'on.light': undefined, holes: HOLE, ready: null }, 1800); await still({});
+  await go(); await cr({ screen: false }); await reads(NOTHING, 600); await cr({ screen: true }); await stays('BMW’s own gauges', (s) => !s.theme, 1500); await still({});
+  await go(); await app({ panic: true }); await reads(NOTHING, 600); await app({ panic: false }); await still({}); await reads(DRIVE, 9000);
+});
+test('light: only for getting in and leaving', async () => {
+  await still({}); await app({ restart: true }); const all = await film((s) => !fits(s, DRIVE).length, 9000); if (all.some((e) => lit(e[1]))) throw new Error('a light while driving'); await still({ kmh: 0, rpm: 0, condition: 5 }); await wait(500); await still(AWAY); await reads(NOTHING, 1000);      // away again before it had been there for long: no goodbye
+  await still(SEATED); const back = await film((s) => !fits(s, PARKED).length, 7000); if (back.some((e) => lit(e[1]))) throw new Error('a light though it had been gone for a moment only'); await still({}); await reads(DRIVE);
 });
 
 /* ---------- what can go wrong ---------- */

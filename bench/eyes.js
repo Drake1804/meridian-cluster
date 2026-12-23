@@ -18,7 +18,7 @@ const T = new Theme({ app: 'eyes', socket: '/none', atlas, log: { info() {}, war
 const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, average: T.fuelN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, mileage: T.mileage, date: T.date, time: T.time, hint: T.hint,
   trip: T.trip[0], driving: T.trip[1], 'big.title': T.quiet.title, 'big.sub': T.quiet.sub, 'big.at': T.quiet.at, 'big.left': T.quiet.left, 'foot.title': T.foot.title, 'foot.sub': T.foot.sub, 'card.title': T.card.title, 'card.sub': T.card.sub,
   arrow: T.next.arrow, dist: T.next.dist, exit: T.next.exit, road: T.next.road, arrive: T.next.at, left: T.next.left, flag: T.next.flag };
-const THINGS = { veil: T.G.veil.layers[0], sign: T.sign, back: T.scene, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
+const THINGS = { light: T.lamp, ground: T.ground, veil: T.G.veil.layers[0], sign: T.sign, back: T.scene, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
 const TONES = { ink: '#f4f7fa', soft: '#c6cfd9', dim: '#93a0b0', ice: '#9ad4ff', amber: '#ffb020', red: '#ff5648', green: '#3ddc84', white: '#ffffff', print: '#15191e', frost: '#eaf6ff' };
 const NAMES = {}; Object.keys(atlas.units).forEach((k) => { NAMES[atlas.units[k]] = k; }); Object.keys(atlas.icons).forEach((k) => { NAMES[atlas.icons[k]] = '<' + k + '>'; });
 
@@ -60,3 +60,5 @@ module.exports = function eyes(json, now) {
   see.moves = 0; s.items.forEach((i) => { if (i.anims) see.moves += Object.keys(i.anims).length; });
   return see;
 };
+/* what the cluster has of the light: { uniform: { at, end, keys, interp } } */
+module.exports.lamp = (json) => { const l = json.items.filter((i) => i.ref === T.lamp.ref)[0], see = {}; if (l) Object.keys(l.anims).forEach((n) => { const a = l.anims[n]; if (a.property === 'uniform') see[a.name] = { at: a.at, end: a.keys[a.keys.length - 1][0], keys: a.keys.length, interp: a.interp }; }); return see; };

@@ -24,6 +24,7 @@ class Render extends EventEmitter {
     this.socket = socket;
     this.scene = new Scene(); this.pixels = new Map(); this.client = null; this.hello = Object.assign({}, HELLO);
     this.quarantine = false; this.told = null; this.uploads = 0; this.others = {}; this.app = '';
+    this.lit = true; this.guard = null; this.mapped = null; this.fell = null; this.panel = 'idle'; this.load = 250; this.late = 0; this.pixelAt = 0;
     this.tool = new MapTool(folder, layoutsFile, () => { const h = this.scene.hosting('map'); return h && h.state === 'live' ? this.scene.hosts.map : null; });
     this.stats = { messages: 0, bytes: 0, ops: {} };
     try { fs.unlinkSync(socket); } catch (e) { /* none */ }
@@ -41,7 +42,33 @@ class Render extends EventEmitter {
   }
 
   /** The cluster itself goes dark or comes back, as when the car is left and unlocked again. */
-  screen(on) { this.send({ ev: 'target', target: 'panel', state: on ? 'shown' : 'unavailable', holder: '', reason: on ? '' : 'display service not available', retry_in_ms: 0, rendering: 'none', guide_disabled: 0, disabled: 0 }); }
+  screen(on) {
+    const g = this.guard, now = Date.now();
+    if (!on && this.lit) this.fell = this.mapped === null ? null : now - this.mapped;      // the app leaves the dark cluster at once, so this has to be kept
+    if (on && !this.lit && g) {       // the service's loss guard: dark less than 10 s after the app came onto the cluster, and back within 2 minutes, is a strike
+      if (this.fell !== null && this.fell < 10000) { g.strikes.push(this.fell); if (g.strikes.length > 1) { this.quarantine = true; if (this.client) this.client.destroy(); } }
+      if (this.mapped !== null) this.mapped = now;      // what is still wanted is mapped again
+    }
+    this.lit = on; this._lit();
+  }
+  /** Counts losses as the service does, from none, or not at all. */
+  watch(on) { this.guard = on ? { strikes: [] } : null; }
+  /** What the service says about the cluster's screen: idle until a layer wants it, then the cluster loads the picture (load ms)
+   * and shows it. The layers are "shown" with it, or up to "late" ms later: a shader the cluster has not had waits its turn. */
+  _lit() { clearTimeout(this.loading); this._panel(this.lit ? 'idle' : 'unavailable', true); if (this.lit && this.mapped !== null) this._want(); }
+  _panel(state, again) { if (state === this.panel && !again) return; this.panel = state; this.send({ ev: 'target', target: 'panel', state, holder: '', reason: state === 'unavailable' ? 'display service not available' : '', retry_in_ms: 0, rendering: 'none', guide_disabled: 0, disabled: 0 }); }
+  _want() {
+    clearTimeout(this.loading); if (!this.lit) return;
+    const shown = () => { this._panel('shown'); this._layers(); if (this.late) this.loading = setTimeout(() => { this.late = 0; this._layers(); }, this.late); };
+    if (this.panel === 'lingering') return shown();
+    this._panel('acquiring'); this.loading = setTimeout(shown, this.load);
+  }
+  _rest() { clearTimeout(this.loading); if (!this.lit) return; this._panel('lingering'); this.loading = setTimeout(() => this._panel('idle'), 3000); }
+  _layers() { this.scene.items.forEach((l, ref) => { if (l.type === 'layer') this._layer(ref, l); }); }
+  _layer(ref, l) {
+    const late = this.late > 0 && ref % 3 === 0, state = !l.visible ? 'hidden' : this.panel === 'shown' && !late ? 'shown' : 'waiting'; if (l.said === state) return;
+    Object.defineProperty(l, 'said', { value: state, writable: true, configurable: true, enumerable: false }); this.send({ ev: 'layer', ref, state, reason: late ? 'a new shader waits its turn on the display' : '' });
+  }
 
   _client(s) {
     if (this.client) this.client.destroy();
@@ -74,7 +101,7 @@ class Render extends EventEmitter {
   }
   /** asks the real service for its own account of what it holds; it comes as a 'real' event with ev 'status' */
   askReal() { if (!this.twin || this.twin.destroyed) return; const b = Buffer.from('{"op":"status"}'), h = Buffer.alloc(5); h.writeUInt32LE(b.length + 1, 0); h[4] = 0x4a; this.twin.write(Buffer.concat([h, b])); }
-  _reset() { this.scene = new Scene(); this.pixels.clear(); this.told = null; this.emit('reset'); }
+  _reset() { clearTimeout(this.loading); this.panel = 'idle'; this.mapped = null; this.scene = new Scene(); this.pixels.clear(); this.told = null; this.emit('reset'); }
 
   send(o) {
     if (!this.client) return;
@@ -93,12 +120,13 @@ class Render extends EventEmitter {
     if (m.op === 'hello') {
       if (this.quarantine) return this.send({ ev: 'quarantine', reason: 'the display restarted twice right after this app drew' });
       this.emit('log', 'connected: ' + m.app); this.app = m.app;
-      return this.send(this.hello);
+      this.send(this.hello); return this._lit();
     }
     if (this.quarantine) return;
     if (m.op === 'status') {      // the lines of the service's own account that a theme can use, and the layers of other apps: r.others = { name: how many }
       const L = []; this.scene.items.forEach((l, ref) => { if (l.type === 'layer') L.push('layer ' + ref + ' ' + l.kind + ' of ' + this.app + ' on ' + l.target + ', ' + (l.class || 'content') + ' z ' + (l.z || 0) + ': ' + (l.visible ? 'shown' : 'hidden')); });
       Object.keys(this.others).forEach((n) => { for (let i = 0; i < this.others[n]; i++) L.push('layer ' + (900 + i) + ' effect of ' + n + ' on panel, content z ' + i + ': shown'); });
+      if (this.guard && this.guard.strikes.length) L.push('loss guard: ' + this.app + ': ' + this.guard.strikes.length + ' strike of 2, the last ' + this.guard.strikes[this.guard.strikes.length - 1] + ' ms after the mapping of panel');
       if (this.tool.draws()) L.push('layer 899 video of waze-on-cluster on map, content z 0: shown');
       return this.send({ ev: 'status', text: L.join('\n') + '\n' });
     }
@@ -108,8 +136,9 @@ class Render extends EventEmitter {
     if (why) { this._refuse(m, why); if (m.op === 'host') this.scene.apply({ op: 'unhost', target: m.target }); return; }
     if (m.op === 'drop') this.pixels.delete(m.ref);
     m.now = now;
+    if (m.op === 'layer' || m.op === 'set' || m.op === 'drop') { let there = false; this.scene.items.forEach((l) => { there = there || (l.type === 'layer' && l.target === 'panel' && !!l.visible); }); if (!there) { if (this.mapped !== null) this._rest(); this.mapped = null; } else if (this.mapped === null) { this.mapped = now; this._want(); } }
     this.emit('op', m);
-    if (m.op === 'layer') this.send({ ev: 'layer', ref: m.ref, state: this.scene.items.get(m.ref).visible ? 'shown' : 'hidden', reason: '' });
+    if (m.op === 'layer' || (m.op === 'set' && m.visible !== undefined)) this._layer(m.ref, this.scene.items.get(m.ref));
     this._hosting();
   }
   _frame(b) {
@@ -126,7 +155,7 @@ class Render extends EventEmitter {
       for (const r of rects) for (let y = 0; y < r.h; y++, p += r.w * per) px.copy(all, ((r.y + y) * w + r.x) * per, p, p + r.w * per);
       this.pixels.set(ref, all);
     }
-    this.emit('op', { op: 'pixels', ref, version: a.version, now: Date.now() });
+    this.pixelAt = Date.now(); this.emit('op', { op: 'pixels', ref, version: a.version, now: Date.now() });
   }
 
   /* the hosted map: told to the app when it changes */

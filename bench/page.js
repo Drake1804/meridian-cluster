@@ -8,7 +8,7 @@
   const map = new window.PhoneMap($('mapgl')), theme = new window.Theme(), looks = new window.Theme();
   const mapCv = document.createElement('canvas'); mapCv.width = MAP.w; mapCv.height = MAP.h; const mapCtx = mapCv.getContext('2d');
   const smallCv = document.createElement('canvas'), CUT = [272, 134];      // the phone's smaller picture: less of the map, not a smaller map
-  const B = window.BENCH = { panel, map, theme, scene: new Scene(), truth: null, mapState: { made: [MAP.w, MAP.h], shows: false }, view: 'app', extras: true, showMap: true, refused: [], log: [], stats: {}, settings: null, boot: 99 };
+  const B = window.BENCH = { panel, map, theme, scene: new Scene(), truth: null, mapState: { made: [MAP.w, MAP.h], shows: false }, view: 'app', extras: true, showMap: true, refused: [], log: [], stats: {}, settings: null, boot: 99, clock: () => Date.now(), rec: null, replay: false };
   let over = {};                                       // values the prototype is told that the car does not know (boot, trip)
 
   /* ---------- live line ---------- */
@@ -16,7 +16,7 @@
   const line = (l, s) => { B.log.push({ l, s }); if (B.log.length > 400) B.log.shift(); const el = document.createElement('div'); el.className = l; el.textContent = s; const L = $('log'), end = L.scrollTop + L.clientHeight > L.scrollHeight - 40; L.append(el); while (L.childNodes.length > 400) L.firstChild.remove(); if (end) L.scrollTop = 1e9; };
   const es = new EventSource('/events');
   es.onmessage = (e) => {
-    const m = JSON.parse(e.data);
+    const m = JSON.parse(e.data); if (B.rec) B.rec.push([Date.now(), m]); if (B.replay && /^(snapshot|op|reset|truth|map)$/.test(m.t)) return;
     if (m.t === 'snapshot') { B.scene = Scene.from(m.scene); m.pixels.forEach((r) => pixels(r, 0)); B.settings = m.settings; B.stats = m.stats; B.mapState = m.map; if (m.soft) $('soft').src = 'data:image/png;base64,' + m.soft; controls(); }
     else if (m.t === 'op') { if (m.m.op === 'pixels') { const a = B.scene.items.get(m.m.ref); if (a) a.version = m.m.version; pixels(m.m.ref, m.m.version); } else { const why = B.scene.apply(m.m, m.m.now); if (why) line('error', 'page: ' + why); } }
     else if (m.t === 'reset') { B.scene = new Scene(); }
@@ -64,7 +64,7 @@
       else { smallCv.width = made[0]; smallCv.height = made[1]; smallCv.getContext('2d').drawImage(mapCv, -CUT[0], -CUT[1]); panel.mapTexture(smallCv); }
     } else mapOn = false;
     under.clearRect(0, 0, W, H); top.clearRect(0, 0, W, H);
-    const n = B.view === 'proto' ? 0 : panel.draw(B.scene, Date.now(), shown && B.showMap && mapOn);
+    const n = B.view === 'proto' ? 0 : panel.draw(B.scene, B.clock(), shown && B.showMap && mapOn);
     if (B.extras) {
       if (!n && B.view === 'app') { under.fillStyle = '#6b7480'; under.font = '34px "Helvetica Neue", Arial'; under.textAlign = 'center'; under.fillText('BMW’s own gauges', 960, 380); }
       looks.k.msg = t.message ? Math.min(1, looks.k.msg + dt / 0.35) : Math.max(0, looks.k.msg - dt / 0.35);

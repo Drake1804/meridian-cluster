@@ -236,8 +236,51 @@ const BACKDROP = make('cover behind', GRAIN + 'uniform sampler2D u_one, u_two;\n
   '  k *= (1.0 - 0.5 * exp(-1.2 * dot(q, q))) * mix(1.0, 0.5, u_pause);\n' +
   '  gl_FragColor = vec4(mix(texture2D(u_one, v_uv).rgb, texture2D(u_two, v_uv).rgb, u_mix) * k + grain(p), 1.0) * u_a;\n}\n');
 
-/* black all over, except where BMW shows gear and drive mode */
-const BACK = make('backdrop', 'uniform vec4 u_hole;\nvoid main() { vec2 p = v_uv * u_r.zw; float h = step(u_hole.x, p.x) * step(p.x, u_hole.x + u_hole.z) * step(u_hole.y, p.y) * step(p.y, u_hole.y + u_hole.w); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - h) * u_a); }\n');
+/* black all over, except where BMW shows gear and drive mode. u_open: how much of them is to be seen */
+const BACK = make('backdrop', 'uniform vec4 u_hole;\nuniform float u_open;\nvoid main() { vec2 p = v_uv * u_r.zw; float h = step(u_hole.x, p.x) * step(p.x, u_hole.x + u_hole.z) * step(u_hole.y, p.y) * step(p.y, u_hole.y + u_hole.w); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - h * u_open) * u_a); }\n');
 const VEIL = make('veil', 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, u_a * step(0.0, u_r.z)); }\n');
 
-module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACKDROP, BACK, VEIL };
+/* the light that comes when the driver gets in, and goes when they leave. light.js says what the four values mean; positions are
+ * the cluster's own here. Both halves are the same picture, mirrored in the middle. It adds light to what is under it, and
+ * lays black outside the two lines while they close. Most of its pixels are dark, and those are done after a few sums:
+ * u_c = the color of the right half, u_soft = the word again, a quarter as large and blurred */
+const LIGHT = make('light', ART + SPAN + GRAIN + 'uniform vec4 u_line, u_beam, u_ray, u_glow, u_soft;\nuniform vec3 u_c;\n' +
+  'const vec3 COPPER = vec3(0.8392, 0.5961, 0.4157), HOT = vec3(1.0, 0.9529, 0.8941);\n' +
+  'float cube(float e) { e = max(0.0, 1.0 - e); return e * e * e; }\n' +
+  'float ray(float u) { return u < 0.0 ? 0.0 : u < 0.45 ? 1.0 - u * 1.1111 : max(0.0, (1.0 - u) * 0.90909); }\n' +
+  'void main() {\n' +
+  '  vec2 p = u_r.xy + v_uv * u_r.zw;\n' +
+  '  float s = p.x - 960.0, X = abs(s), h = 624.0 - p.y, k = (u_line.y - u_line.x) / (624.0 - u_line.z), n = inversesqrt(1.0 + k * k);\n' +
+  '  float d = (X - u_line.y + k * abs(h)) * n;\n' +                                               // pixels to the line, outwards; under the floor its mirror image
+  '  vec3 o = vec3(0.0);\n' +
+  '  if (d < 63.0 || abs(h) < 62.0) {\n' +
+  '    vec3 c = mix(COPPER, u_c, step(0.0, s) * clamp(u_line.y / 60.0, 0.0, 1.0));\n' +
+  '    if (u_beam.x > 0.0 && abs(d) < 63.0 && h > -40.0 && p.y > u_line.z - 40.0) {\n' +
+  '      float w = u_beam.z, e = abs(d), b = w * 0.5 * n, y = p.y - u_line.z, q = (X + u_line.y - k * abs(h)) * n;\n' +
+  '      vec4 f = max(vec4(0.0), 1.0 - vec4(d * d, q * q, d * d, q * q) * vec4(0.0002555, 0.0002555, 0.002402, 0.002402)), r = clamp(vec4(y, h, y, h) * vec4(0.0125, 0.0125, 0.03846, 0.03846) + 0.5, 0.0, 1.0);\n' +
+  '      f *= f * f; r *= r * (3.0 - 2.0 * r); f.yw *= clamp(u_line.y / 8.0, 0.0, 1.0);\n' +         // a wide glow and a near one, each with the other line's while they are close
+  '      float on = clamp(b - e + 0.5, 0.0, 1.0);\n' +
+  '      o = c * (w * (0.0091 * (f.x + f.y) * r.x * r.y + (0.042 - 0.000378 * w) * (f.z + f.w) * r.z * r.w) + 0.42 * on * step(h, -1.0) * max(0.0, 1.0 + h / 30.0));\n' +
+  '      o += (mix(c, HOT, u_beam.y) + 0.75 * u_beam.y * clamp(b * 0.5 - e + 0.5, 0.0, 1.0)) * on * clamp(y + 0.5, 0.0, 1.0) * clamp(h - 0.5, 0.0, 1.0);\n' +
+  '      o *= u_beam.x;\n' +
+  '    }\n' +
+  '    if (abs(h) < 18.0) {\n' +
+  '      float u = X - u_line.y, a = ray(u / max(u_ray.x, 1.0)) * u_ray.y + ray(-u / max(u_ray.z, 1.0)) * u_ray.w, g = max(0.0, 1.0 - (h - 1.0) * (h - 1.0) * 0.003754);\n' +
+  '      o += mix(HOT, c, u_glow.w) * a * (span(p.y, 621.8, 624.2) + 0.128 * g * g * g);\n' +
+  '    }\n' +
+  '    if (u_beam.w > 0.0) {\n' +
+  '      vec2 q = vec2(X, h - 1.0) / u_glow.x;\n' +
+  '      if (abs(q.y) < 62.0 && q.x < 150.0) o += (COPPER * 0.75 * cube(length(q / vec2(150.0, 62.0))) + HOT * cube(length(q / vec2(26.0, 15.0)))) * u_beam.w;\n' +
+  '    }\n' +
+  '    if (u_glow.z + u_glow.y > 0.0 && d < 0.0 && h > 0.0) {\n' +
+  '      float in_ = clamp(-d - 7.5, 0.0, 1.0);\n' +
+  '      o += COPPER * u_glow.z * in_ * cube(length(vec2(X / 620.0, h / 330.0)));\n' +
+  '      vec2 q = p - vec2(960.0 - floor(u_cell.z * 0.5), 282.0), r = (q - vec2(u_cell.z * 0.5, 22.0)) * 0.25 + u_soft.zw * 0.5;\n' +
+  '      if (u_glow.y > 0.0 && r.x > 0.5 && r.y > 0.5 && r.x < u_soft.z - 0.5 && r.y < u_soft.w - 0.5)\n' +
+  '        o += (vec3(0.9569, 0.9686, 0.9804) * art(q) + COPPER * 0.5 * texture2D(u_atlas, (u_soft.xy + r) * u_px).r) * u_glow.y * in_;\n' +
+  '    }\n' +
+  '    if (o.r > 0.002) o = max(o + grain(p), 0.0);\n' +
+  '  }\n' +
+  '  gl_FragColor = vec4(o, u_line.w * clamp(d + 1.5 - min(u_line.y, 1.0), 0.0, 1.0)) * u_a;\n}\n');
+
+module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACKDROP, BACK, VEIL, LIGHT };
