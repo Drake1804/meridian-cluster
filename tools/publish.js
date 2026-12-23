@@ -64,7 +64,11 @@ function publish(o) {
   /* the page of the release: its text, and the tag on the commit the package was built from */
   if (!first) {
     say('update the text and the tag of the release');
-    if (!o.dry) { run('gh', ['release', 'edit', TAG, '--repo', o.repo, '--title', title, '--notes-file', notes]); run('gh', ['api', '-X', 'PATCH', 'repos/' + o.repo + '/git/refs/tags/' + TAG, '-f', 'sha=' + commit, '-F', 'force=true', '--silent']); }
+    if (!o.dry) {
+      run('gh', ['release', 'edit', TAG, '--repo', o.repo, '--title', title, '--notes-file', notes]);
+      const tag = ask('gh', ['api', '-X', 'PATCH', 'repos/' + o.repo + '/git/refs/tags/' + TAG, '-f', 'sha=' + commit, '-F', 'force=true', '--silent']);
+      if (tag.status !== 0) console.log('the tag stays where it was (' + tag.stderr.trim() + '). The car does not need it, and the text names the commit.');
+    }
   }
   console.log(o.dry ? 'dry run: nothing was uploaded' : mine.title + ' ' + mine.version + ' is on https://github.com/' + o.repo + '/releases/tag/' + TAG);
 }

@@ -16,6 +16,7 @@ const GH = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), a = process.argv.slice(2), E = process.env, dir = E.FAKE_RELEASE, what = a.slice(0, 2).join(' ');
 fs.appendFileSync(E.FAKE_LOG, JSON.stringify(a) + '\\n');
 const no = (s) => { console.error(s); process.exit(1); };
+if (a[0] === 'api' && a[1] === '-X' && E.FAKE_NO_TAG) no('HTTP 403');
 if (a[0] === 'api') { if (/commits/.test(a[1]) && E.FAKE_NOT_PUSHED) no('HTTP 422'); process.exit(0); }
 if (a[2] !== 'catalog' || a[a.indexOf('--repo') + 1] !== '${REPO}') no('not the stand-in release');
 if (what === 'release create') { fs.mkdirSync(dir); process.exit(0); }
@@ -73,6 +74,8 @@ function testPublish(root, built) {
   const old = copy('old'), cat = json(path.join(old, 'catalog.json')); cat.components[0].version = '0.0.9'; cat.components[0].artifact.name = ID + '@0.0.9.tgz'; fs.renameSync(path.join(old, NAME), path.join(old, ID + '@0.0.9.tgz')); fs.writeFileSync(path.join(old, 'catalog.json'), JSON.stringify(cat));
   r = go(old); ok(r.good && r.up === NAME + ', catalog.json over' && fs.existsSync(path.join(old, ID + '@0.0.9.tgz')), 'a new version: package, then the catalog; the older package stays', r.up + r.said);
   ok(r.calls.slice(-2).join() === 'release edit,api -X', 'then the text and the tag of the release', r.calls);
+
+  r = go(rel, [], { FAKE_NO_TAG: '1' }); ok(r.good && /tag stays where it was \(HTTP 403\)/.test(r.said), 'a tag GitHub does not move: said, and no failure', r.said);
 
   const other = copy('other'); fs.writeFileSync(path.join(other, NAME), 'a package with other contents'); r = go(other); ok(!r.good && !r.up && /Raise "version"/.test(r.said), 'other contents under a published number: stopped, nothing uploaded', r.said);
   r = go(copy('mute'), [], { FAKE_NO_DIGEST: NAME }); ok(!r.good && !r.up, 'contents GitHub does not tell: stopped, nothing uploaded', r.said);
