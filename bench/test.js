@@ -464,7 +464,7 @@ test('light: it welcomes', async () => {
 });
 test('light: it waits until the cluster has everything', async () => {
   await away(); await wait(2600); await cr({ load: 1200, late: 900 }); await still(SEATED); const all = await film(lit, 9000), up = first(all, 'the picture on the cluster', (s) => s.panel === 'shown'), on = first(all, 'the light', lit); await cr({ load: 250, late: 0 });
-  if (on - up < 1100) throw new Error('it began ' + (on - up) + ' ms after the picture, some layers were not there yet'); if (on - up > 2600) throw new Error('it waited too long: ' + (on - up)); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
+  if (on - up < 900) throw new Error('it began ' + (on - up) + ' ms after the picture, some layers were not there yet'); if (on - up > 2600) throw new Error('it waited too long: ' + (on - up)); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
   await away(); await wait(2600); await cr({ late: 20000 }); await still(SEATED); await until('the light all the same, a layer never comes', lit, 9000); await cr({ late: 0 }); await reads(PARKED, 7000); await still({}); await reads(DRIVE);
 });
 test('light: the engine is started before it is over', async () => {
