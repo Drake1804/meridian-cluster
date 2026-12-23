@@ -82,7 +82,7 @@ const down = {};
 const BROADCAST = /TrafficSignRecognition|newCCMessage/;
 const car = new Car({
   prototype: PROTO, coverDir: COVERS,
-  feed: (i, f, v) => toApp({ t: 'feed', i, f, v, b: BROADCAST.test(f) }),
+  feed: (i, f, v, n) => toApp({ t: 'feed', i, f, v, n: n || '1', b: BROADCAST.test(f) }),
   picture: (on) => { if (render.map.picture !== on) render.setMap({ picture: on }); }
 });
 setInterval(() => tell('truth', { v: car.truth }), 33);
@@ -101,7 +101,7 @@ const SAVE = [path.join(__dirname, 'shots'), path.join(__dirname, 'covers'), pat
 const state = () => ({ app: appState, node, stats, map: render.map, mapShown: render.mapShown(), hosting: render.scene.hosting('map'), refused: refused.slice(-60), truth: car.truth, scene: car.name, still: !!car.frozen, settings, gone, down, tmp: TMP, up: app ? Date.now() - wasOn : 0 });
 
 const POST = {
-  car(o) {                                     // { scene } { event } { hold } { still } { set } { raw: [[interface, field, value, instance], ...] }
+  car(o) {                                     // { scene } { event } { hold } { still } { set } { raw: [[interface, field, value], ...] }
     if (o.scene) car.scene(o.scene); if (o.still) car.still(o.still); if (o.event) car.event(o.event); if (o.hold) car.hold(o.hold); if (o.set) car.set(o.set);
     if (o.raw) o.raw.forEach((r) => toApp({ t: 'feed', i: r[0], f: r[1], v: r[2], b: true }));      // as it is, whatever it is: how does the app take nonsense?
   },

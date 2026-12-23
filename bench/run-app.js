@@ -5,7 +5,8 @@
  *   node bench/run-app.js <dist folder> <data folder>
  *
  * Signals come from the pretend car as raw values. A signal the app subscribes to late is answered with its last
- * value, as the car does. BMW_GONE names interfaces this pretend car does not have. NO_SCREENS=1 starts the app as the
+ * value, as the car does. This car has the services in tools/car-services.json, and the app gets only what its manifest
+ * asks for: a real car is as strict. BMW_GONE names services this one does not have. NO_SCREENS=1 starts the app as the
  * car does after switching on: without its screens. An uncaught exception ends the process, as on the car. */
 const fs = require('fs');
 const path = require('path');
@@ -25,22 +26,36 @@ const hu = headUnit(stage, { live: true, dataDir, log, image, noScreens: process
 
 /* the car's side of the signals */
 const last = {}, gone = (process.env.BMW_GONE || '').split(',').filter(Boolean), down = {}, watched = {};
+const cars = require('../tools/car-services.json'), asks = JSON.parse(fs.readFileSync(path.join(stage, 'source', 'manifest.json'), 'utf8')).proxies, list = (x) => (x === undefined ? [] : [].concat(x));
+/* why the car does not connect the app to this instance of a service, or '' */
+function barred(iface, inst) {
+  const has = cars[iface], a = asks[iface]; if (!has || gone.some((g) => iface.indexOf(g) >= 0)) return 'no such interface on this unit';
+  if (list(has._instances).indexOf(String(inst)) < 0) return 'the car has no instance ' + inst;
+  return !a ? 'the manifest does not ask for it' : a.instances === '*' || list(a.instances).indexOf(String(inst)) >= 0 ? '' : 'the manifest does not ask for instance ' + inst;
+}
+let speaks = '';                                                 // the instance whose value is on its way, '' for all of them
 const S = hu.ctx.signals, watch = S.watch;
-S.watch = (iface, inst, handlers, ...rest) => {
-  if (gone.some((g) => iface.indexOf(g) >= 0)) return Promise.resolve({ iface, available: false, proxy: null, error: 'no such interface on this unit', shutdown: () => Promise.resolve() });
-  return watch(iface, inst, handlers, ...rest).then((res) => {
+S.watch = (iface, inst, handlers, own, ...rest) => {
+  const no = barred(iface, inst), a = asks[iface] || {}, known = Object.keys(a.attributes || {}).concat(list(a.broadcasts)), mine = {};
+  if (no) { if (own && !gone.length) own.warn('signals ' + iface + ': ' + no); return Promise.resolve({ iface, available: false, proxy: null, error: no, shutdown: () => Promise.resolve() }); }
+  Object.keys(handlers || {}).forEach((f) => {
+    if (known.indexOf(f) >= 0) mine[f] = (v) => { if (!speaks || speaks === String(inst)) handlers[f](v); };
+    else if (own) own.warn('subscribe ' + iface + '.' + f + ': the manifest does not ask for it');
+  });
+  return watch(iface, inst, mine, own, ...rest).then((res) => {
     (watched[iface] = watched[iface] || []).push(res);
     setTimeout(() => {
       if (down[iface]) return;
-      const L = last[iface] || {};
-      Object.keys(L).forEach((f) => { if (handlers && handlers[f]) { res.available = true; try { handlers[f](L[f]); } catch (e) { log.warn(iface + '.' + f + ': ' + e); } } });
+      const L = last[iface + ' ' + inst] || {};
+      Object.keys(L).forEach((f) => { if (mine[f]) { res.available = true; try { mine[f](L[f]); } catch (e) { log.warn(iface + '.' + f + ': ' + e); } } });
     }, 60);
     return res;
   });
 };
 let nextId = 1; const waiting = {};
-S.proxy = (iface) => (gone.some((g) => iface.indexOf(g) >= 0) ? Promise.reject(new Error('no such interface on this unit')) : Promise.resolve({ iface }));
+S.proxy = (iface, inst) => { const no = barred(iface, inst); return no ? Promise.reject(new Error(no)) : Promise.resolve({ iface }); };
 S.call = (proxy, method) => new Promise((ok, no) => {
+  if (list(asks[proxy.iface].methods).indexOf(method) < 0) return no(new Error('the manifest does not ask for ' + method));
   if (!/GuidanceEventList$/.test(proxy.iface) || method !== 'queryContent') return no(new Error('the bench does not answer ' + method));
   const id = nextId++; waiting[id] = ok; send({ t: 'query', id });
   setTimeout(() => { if (waiting[id]) { delete waiting[id]; no(new Error('timeout')); } }, 900);
@@ -60,8 +75,8 @@ hu.settings.onChange(settings);
 
 process.on('message', (m) => {
   if (m.t === 'feed') {
-    if (!m.b) (last[m.i] = last[m.i] || {})[m.f] = m.v;           // b: a broadcast, which the car does not repeat
-    if (!down[m.i]) hu.feed(m.i, m.f, m.v);
+    if (!m.b) { const k = m.i + ' ' + m.n; (last[k] = last[k] || {})[m.f] = m.v; }           // b: a broadcast, which the car does not repeat
+    if (!down[m.i]) { speaks = m.n || ''; hu.feed(m.i, m.f, m.v); speaks = ''; }
   } else if (m.t === 'reply') { const f = waiting[m.id]; delete waiting[m.id]; if (f) f(m.v); }
   else if (m.t === 'down') { down[m.i] = m.on; (watched[m.i] || []).forEach((r) => { r.available = !m.on; }); }
   else if (m.t === 'set') press(m.k, m.v);

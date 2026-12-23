@@ -179,7 +179,7 @@ Object.keys(spec.interfaces || spec.signals).forEach((iface) => {
 test('nonsense from the car, in every signal', async () => {
   const junk = [null, undefined, '', 'SIGNAL_UNFILLED', NaN, -1, 1e99, 65535, 254, [], [null], {}, { value: null }, [[[]]], true, 'x'.repeat(5000), { list: 5 }, { list: [null, 7, { ccmId: {} }] }, { trafficSign: 'no', trafficSignRecognition: 3 }, { trafficSign: [null, { type: 7 }] }, { firstLineText: {}, secondLineText: 9 }, [{ key: 'TITLE' }, null, { value: 3 }],
     { speedVehicleCentreOfGravity: 'fast', actualValueRPMEngineCrankshaft: {}, temperatureEngineDrive: [], temperatureEngineOilDrive: '99', temperatureExterior: 'cold', fluidLevelFuelTank: -4, range: 'far', travelTime: -7, elapsed: 'x', total: -3 }, { state: { state: {} } }];
-  const L = spec.interfaces || spec.signals, raw = []; Object.keys(L).forEach((i) => { const f = Object.keys(L[i]).filter((k) => k[0] !== '_').concat(L[i]._broadcasts || []); f.forEach((k) => junk.forEach((v) => raw.push([i, k, v, L[i]._instances && L[i]._instances !== '*' ? L[i]._instances : '1']))); });
+  const L = spec.interfaces || spec.signals, raw = []; Object.keys(L).forEach((i) => { const f = Object.keys(L[i]).filter((k) => k[0] !== '_').concat(L[i]._broadcasts || []); f.forEach((k) => junk.forEach((v) => raw.push([i, k, v]))); });
   await car({ raw }); await wait(3000); await car({ raw: raw.reverse() }); await wait(3000); const s = await look(); if (s.app !== 'running') throw new Error('the app ended'); await app({ restart: true }); await reads(DRIVE, 9000);
 }, { lines: /./, after: 'nonsense' });
 

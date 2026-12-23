@@ -26,4 +26,5 @@ jobs:
       - run: node tools/check-es2017.js
       - run: node tools/check-node8.js
       - run: node tools/test-release.js
+      - run: node tools/test-install.js
       - run: node bench/test.js

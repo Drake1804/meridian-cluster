@@ -4,6 +4,8 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 **It has not been in a car yet.** So far it has run on a test bench only, on the Node version the car has.
 
+**New in 0.1.1:** a fix for the install. Version 0.1.0 asked the car for one name that cars don't have, so the Store would have refused it. Every release is now installed on a pretend head unit before it is published.
+
 ## Install
 
 The car has to be online. You don't need a GitHub account.

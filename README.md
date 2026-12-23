@@ -4,7 +4,7 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 ![Meridian with a route](docs/meridian.jpg)
 
-Version 0.1.0 has run on the test bench only. It has not been in a car yet. The pictures are from the bench, with an invented map and invented songs.
+So far Meridian has run on the test bench only. It has not been in a car yet. The pictures are from the bench, with an invented map and invented songs.
 
 ![Six states: with a route, without one, before the phone connects, cold engine, over the limit, on a call](docs/states.jpg)
 
@@ -20,7 +20,7 @@ You need the [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the he
 
 To take it off again: **Stop theme** on its page gives you BMW's gauges back at once, and the Store removes the app.
 
-The branch `main` works as a source too. The car then builds the app itself, which takes a few minutes, and every change to the app counts as an update, even without a new version.
+The branch `main` works as a source too. The car then builds the app itself, which takes a few minutes, and every change to the app counts as an update, even without a new version. Try it if the Store refuses the release because the app asks for something the head unit does not have: a build in the car can leave that out.
 
 ## What its page tells you
 
@@ -85,6 +85,14 @@ node tools/check-es2017.js
 node tools/check-node8.js
 ```
 
+A car refuses the whole app when the app asks for one name the car does not have. So one check installs it on a pretend head unit, with the Store's own installer, which it fetches from GitHub. That head unit has the names in [car-services.json](tools/car-services.json), all of them seen in cars:
+
+```bash
+node tools/test-install.js
+```
+
+With the path of a package after it, it installs that package instead.
+
 GitHub runs all of this on every push, with the app on Node 8.16.2.
 
 ## Making a release
@@ -121,7 +129,7 @@ node tools/publish.js --dry-run
 | `bench/` | the test bench. Nothing of it goes into the car |
 | `prototype/` | the design as a page for the browser. The bench's pretend car drives by its simulation |
 | `kit/` | the MGU App Kit the app is built with. My changes are marked "Meridian" |
-| `tools/` | makes and uploads a release, and checks the code for the car's Node version |
+| `tools/` | makes and uploads a release, installs it on a pretend head unit, and checks the code for the car's Node version |
 | `mgu-repo.json` | tells the Store how to build the app from the branch |
 
 ## Rules the code keeps
