@@ -41,9 +41,11 @@ class Messages {
     if (id !== undefined && id !== null) this.fresh.set(id, this.clock());
   }
 
-  /* is there something of BMW's to see? A red one counts as long as it is there */
-  on() {
+  /* is there something of BMW's to see? A red one counts as long as it is there. since: only what has come after that moment,
+   * and not in its first instant: the word about a door is out before the door's own */
+  on(since) {
     const t = this.clock(); let yes = false;
+    if (since !== undefined) { this.fresh.forEach((at) => { if (at > since && t - at > 400 && t - at < FRESH_MS) yes = true; }); return yes; }
     this.fresh.forEach((at, id) => { if (t - at < FRESH_MS) yes = true; else this.fresh.delete(id); });
     this.active.forEach((id) => { if (this.red.has(id)) yes = true; });
     return yes;

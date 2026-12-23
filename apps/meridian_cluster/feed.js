@@ -119,6 +119,7 @@ class Feed {
     this.gone = {};                                          // since when a value has not come any more that is still in car
     this.off = null; this.vague = false;                     // off: since when the car is switched off with somebody in it. vague: its last word about that was no word
     this.came = false; this.was = null; this.turned = -1e9;  // came: somebody has got in and has not seen the theme yet. was: the car's last word about its state, turned: when that changed
+    this.fresh = false; this.bye = false; this.door = { open: false, at: -1e9, used: true };      // fresh: somebody has got in and has not been welcomed yet. bye: just switched off, and nobody has said goodbye. door: is one of the four open, since when that is so, and whether one was since the car was left. A car may take somebody for being in it as soon as it is unlocked
   }
 
   start() {
@@ -156,7 +157,7 @@ class Feed {
     watch('tires', 'de.bmw.infotainment.vehicle.TPMS', '1', {
       statusTyrePressure: (v) => { this.few('tires', v); this.put('tires', read.tires(v, 'actualValuePressureTyre')); }, statusTargetTyrePressure: (v) => { this.few('tires should be', v); this.put('wanted', read.tires(v, 'targetPressureTyre')); }
     }, () => { this.put('tires', null); this.put('wanted', null); });
-    watch('doors', 'de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => { const d = read.doors(v); this.few('open', d); if (d) c.doors = d; } }, () => { c.doors = []; });
+    watch('doors', 'de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => { const d = read.doors(v); this.few('open', d); if (d) this.opened(d); } }, () => this.opened([]));
     watch('volume', 'org.genivi.am.commandinterface.CommandControl', '1', { volumeChanged: (v) => {      // the first word is only how loud it is, nobody has turned anything
       const n = read.volume(v), was = this.volume; if (n !== null && n !== was.n) this.volume = { n, at: was.n === null ? -1e9 : now() };
     } }, () => { this.volume = { n: null, at: -1e9 }; });
@@ -197,12 +198,18 @@ class Feed {
   state(n) {
     const c = this.car, now = mono(); this.vague = n === null; if (n === null && this.isOff()) return;
     if (n !== c.condition) this.turned = now; c.condition = n;
-    if (INSIDE.indexOf(n) >= 0) { if (!this.off) this.off = { at: now, wall: Date.now() }; }
-    else if (this.off) { this.off = null; Object.keys(this.gone).forEach((k) => { this.gone[k] = now; }); }      // its units wake up now: what they said last holds for a moment more
+    if (INSIDE.indexOf(n) >= 0) { if (!this.off) { this.off = { at: now, wall: Date.now() }; this.bye = ON.indexOf(this.was) >= 0; } }
+    else if (this.off) { this.off = null; this.bye = false; Object.keys(this.gone).forEach((k) => { this.gone[k] = now; }); }      // its units wake up now: what they said last holds for a moment more
     if (n === null) return;
-    this.came = n === 5 && (this.came || this.was === null || LEFT.indexOf(this.was) >= 0); this.was = n;
+    this.came = n === 5 && (this.came || this.was === null || LEFT.indexOf(this.was) >= 0);
+    if (LEFT.indexOf(n) >= 0) { this.fresh = false; if (LEFT.indexOf(this.was) < 0) this.door.used = !this.said['doors.CentralLockingSystemAndPanelStatus']; } else if (this.came || LEFT.indexOf(this.was) >= 0) this.fresh = true; this.was = n;
     if (this.came && c.kmh === null) { c.kmh = 0; this.gone.kmh = now; }       // the speed may still sleep. Switched off, the car stands
   }
+  opened(d) { const open = d.some((k) => k.length === 2); if (open !== this.door.open) this.door = { open, at: mono(), used: open || this.door.used }; this.car.doors = d; }
+  /* The cluster takes its screen back for an open door, about eight seconds for each. One that is said to be open for longer than anybody gets in or out does not count */
+  ajar() { return this.door.open && mono() - this.door.at < 60000; }
+  /* nobody needs to see the gauges at once: it does not roll, and no gear is in */
+  standing() { const g = this.car.stage; return this.still() && (this.isOff() || g === null || g === 'P'); }
   isOff() { const n = this.car.condition; return n !== null && ON.indexOf(n) < 0; }
   still() { const v = this.car.kmh; return v !== null && v < 3; }
   /* the driver has got out. The speed may be asleep by then, but it must not roll */
@@ -270,6 +277,7 @@ class Feed {
     Object.keys(this.gone).forEach((k) => { if (!keep || (!rest && now - this.gone[k] > 2500)) { c[k] = null; delete this.gone[k]; } });      // the word that the car is off may come a little after
     if (this.vague && this.isOff() && this.speed() >= 3) { c.condition = null; this.off = null; }     // it drives, so it cannot be off
     if (this.modeSeen !== null && now - this.modeAt > 1200) c.sport = this.modeSeen === 'sport';      // the switch runs through other modes on its way
+    if (this.fresh && !keep && c.kmh !== null) this.fresh = false;                                // it drives: too late for a welcome
     this.classes(now); c.next = this.ahead(this.next.n);
     if (this.next.n !== null && (now > this.next.till || !c.limit || (c.next && c.next.value === c.limit.value))) { this.next.n = null; c.next = null; }      // it is told once: it has come by then, or it was on another road
     if (c.limit && now > this.limitTill) c.limit = null;                                         // an old sign may belong to another road

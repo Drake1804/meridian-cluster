@@ -24,7 +24,7 @@ class Render extends EventEmitter {
     this.socket = socket;
     this.scene = new Scene(); this.pixels = new Map(); this.client = null; this.hello = Object.assign({}, HELLO);
     this.quarantine = false; this.told = null; this.uploads = 0; this.others = {}; this.app = '';
-    this.lit = true; this.guard = null; this.mapped = null; this.fell = null; this.panel = 'idle'; this.load = 250; this.late = 0; this.pixelAt = 0;
+    this.lit = true; this.guard = null; this.mapped = null; this.fell = null; this.panel = 'idle'; this.locked = false; this.load = 250; this.late = 0; this.pixelAt = 0;
     this.tool = new MapTool(folder, layoutsFile, () => { const h = this.scene.hosting('map'); return h && h.state === 'live' ? this.scene.hosts.map : null; });
     this.stats = { messages: 0, bytes: 0, ops: {} };
     try { fs.unlinkSync(socket); } catch (e) { /* none */ }
@@ -33,7 +33,7 @@ class Render extends EventEmitter {
     this.timer = setInterval(() => this._second(), 1000); this.eye = setInterval(() => this._map(), 50);
   }
 
-  close() { clearInterval(this.timer); clearInterval(this.eye); this.server.close(); if (this.client) this.client.destroy(); try { fs.unlinkSync(this.socket); } catch (e) { /* gone */ } }
+  close() { clearTimeout(this.unlock); clearInterval(this.timer); clearInterval(this.eye); this.server.close(); if (this.client) this.client.destroy(); try { fs.unlinkSync(this.socket); } catch (e) { /* gone */ } }
   /** The service goes away and comes back, as after a crash of it. */
   restart(ms) {
     if (this.client) this.client.destroy();
@@ -55,15 +55,23 @@ class Render extends EventEmitter {
   watch(on) { this.guard = on ? { strikes: [] } : null; }
   /** What the service says about the cluster's screen: idle until a layer wants it, then the cluster loads the picture (load ms)
    * and shows it. The layers are "shown" with it, or up to "late" ms later: a shader the cluster has not had waits its turn. */
-  _lit() { clearTimeout(this.loading); this._panel(this.lit ? 'idle' : 'unavailable', true); if (this.lit && this.mapped !== null) this._want(); }
-  _panel(state, again) { if (state === this.panel && !again) return; this.panel = state; this.send({ ev: 'target', target: 'panel', state, holder: '', reason: state === 'unavailable' ? 'display service not available' : '', retry_in_ms: 0, rendering: 'none', guide_disabled: 0, disabled: 0 }); }
+  _lit() { clearTimeout(this.loading); this.kept = false; this._panel(this.lit ? 'idle' : 'unavailable', true); if (this.lit && this.mapped !== null) this._want(); }
+  _panel(state, again) { if (state === this.panel && !again) return; this.panel = state; this.send({ ev: 'target', target: 'panel', state, holder: '', reason: state === 'unavailable' ? 'display service not available' : state === 'waiting' ? 'slot locked' : '', retry_in_ms: 0, rendering: 'none', guide_disabled: 0, disabled: 0 }); }
   _want() {
-    clearTimeout(this.loading); if (!this.lit) return;
+    clearTimeout(this.loading); if (!this.lit) return; if (this.locked) return this._panel('waiting');
     const shown = () => { this._panel('shown'); this._layers(); if (this.late) this.loading = setTimeout(() => { this.late = 0; this._layers(); }, this.late); };
     if (this.panel === 'lingering') return shown();
     this._panel('acquiring'); this.loading = setTimeout(shown, this.load);
   }
-  _rest() { clearTimeout(this.loading); if (!this.lit) return; this._panel('lingering'); this.loading = setTimeout(() => this._panel('idle'), 3000); }
+  _rest() { clearTimeout(this.loading); this.kept = false; if (!this.lit) return; if (this.panel === 'waiting') return this._panel('idle'); this._panel('lingering'); this.loading = setTimeout(() => this._panel('idle'), 3000); }
+  /** The cluster takes the screen back for one of BMW's warnings, for ms: about 2 s for a red light that flashes, often 8.2 s for
+   * an open door. What was there stays loaded and is put back at once afterwards; what comes meanwhile has to wait, and
+   * nobody is told about the lock who does not want to draw. No loss for the guard. */
+  lock(ms) {
+    clearTimeout(this.unlock); clearTimeout(this.loading); if (this.panel === 'shown') this.kept = true; this.locked = true;
+    if (this.lit && this.mapped !== null) { this._panel('waiting'); this._layers(); } else if (this.lit) this._panel('idle');
+    this.unlock = setTimeout(() => { this.locked = false; if (!this.lit || this.mapped === null) return; if (!this.kept) return this._want(); this.kept = false; this._panel('acquiring'); this.loading = setTimeout(() => { this._panel('shown'); this._layers(); }, 60); }, ms);
+  }
   _layers() { this.scene.items.forEach((l, ref) => { if (l.type === 'layer') this._layer(ref, l); }); }
   _layer(ref, l) {
     const late = this.late > 0 && ref % 3 === 0, state = !l.visible ? 'hidden' : this.panel === 'shown' && !late ? 'shown' : 'waiting'; if (l.said === state) return;

@@ -3,7 +3,7 @@
  * reads the car (feed.js), the phone's song, calls and turns (media.js, nav.js), decides what to show (model.js) and
  * hands that to the theme (theme.js), ten times a second; speed and revs go straight through.
  *
- * It never writes to the car. It comes when somebody gets in, or with the ignition where the car says nothing about that.
+ * It never writes to the car. It comes when somebody has got in and the doors are shut, or with the ignition where the car says nothing about that.
  * Switched off, it stays until the driver has left the car or the cluster goes dark. It leaves, and BMW's own gauges are back, when the car says that nobody is in it, when the speed stops coming, when the
  * drawing service is gone, on "Stop theme" and on the Store's "Stop all". It also leaves the screen to another theme:
  * two at once would cover each other. */
@@ -59,13 +59,17 @@ function engine(c) {
       const no = theme.quarantine ? 'the cluster renderer has paused it' : !theme.ready ? 'no cluster renderer' : theme.missing ? 'the cluster renderer is too old' : theme.rival ? theme.rival + ' is on the cluster'
         : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why(theme.shown && !theme.dark, theme.lit(now), theme.shown ? '' : theme.trouble);
       if (no !== why) { why = no; log.info(no ? 'theme: hidden, ' + no : 'theme: shown'); }
-      if (no === 'the car is off' && feed.left() && theme.shown && !theme.dark && !feed.messages.on() && theme.leave(now)) return;      // the driver has left: the light says goodbye
-      if (theme.leaving) { theme.show(false); return; }      // it has, or somebody is back: they are welcomed with the next tick
-      const first = !no && !theme.shown; theme.show(!no, feed.resting() && !feed.messages.on()); if (no) return;
+      /* The light plays only where the driver can see it, and the cluster takes its screen back while a door is open. So the
+       * goodbye comes with the button, the welcome when the doors are shut, and that one again if a door has cut it short */
+      if (feed.bye && feed.resting()) { feed.bye = false; if (!no && !feed.ajar() && !feed.messages.on()) theme.leave(now); }
+      if (theme.leaving && !no && feed.isOff() && !feed.messages.on(theme.play.at)) { theme.tick(now); if (theme.leaving) return; } else if (theme.leaving) theme.stay();
+      if (theme.shown && feed.fresh && feed.isOff() && (theme.cut || feed.ajar())) { theme.again(); feed.came = true; return; }
+      const first = !no && !theme.shown; theme.show(!no, feed.fresh && feed.standing() && !feed.ajar()); if (no) { if (theme.trouble) feed.fresh = false; return; }
       feed.came = false;                                     // one try each time somebody gets in
       theme.speed(model.speed());
       const r = model.revs(); if (first || r.rpm !== last.rpm || r.over !== last.over) { last = r; theme.revs(r); }       // the revs stopped coming, or the oil got warmer
-      theme.apply(model.view());
+      theme.apply(model.view(theme.greets ? theme.play.at || Infinity : undefined));      // what BMW said before the light began can wait until it is over
+      if (!theme.play && feed.door.used) feed.fresh = false;      // and one light. It does not count when no door has been open yet: nobody was there to see it
     });
     if (fails === was) fails = 0; else if (fails > 30) { log.error('theme: stopped after too many errors'); stop(); }
   }

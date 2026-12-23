@@ -125,7 +125,8 @@ class Car {
     put('call', 100, I.call, 'aggregatedCallState', !t.call ? 'DISCONNECTED' : t.call.t < 0 ? 'INCOMING_CALL' : 'ACTIVE_CALL');
     put('caller', 100, I.voice, 'name', t.call ? t.call.name : '', 'Call1');
     // BMW's own messages
-    put('ccl', 100, I.cc, 'basicList', { list: [{ ccmId: 139, activeState: t.message ? 'AKTIV' : 'NICHT_AKTIV' }] });
+    put('ccl', 100, I.cc, 'basicList', { list: [{ ccmId: 139, activeState: t.message ? 'AKTIV' : 'NICHT_AKTIV' }, { ccmId: 15, activeState: t.doorSays ? 'AKTIV' : 'NICHT_AKTIV' }] });
+    if (this.sent.ajar !== !!t.doorSays) { this.sent.ajar = !!t.doorSays; if (t.doorSays && !this.missing.messages) this.feed(I.cc2, 'newCCMessage', { cCIdentifer: 15, cCShortName: 'Door open', cCColor: 2 }); }
     if (this.sent.msg !== !!t.message) { this.sent.msg = !!t.message; if (t.message && !this.missing.messages) this.feed(I.cc2, 'newCCMessage', { cCIdentifer: 139, cCShortName: 'Tire pressure low', cCColor: 2 }); }
   }
 

@@ -4,7 +4,7 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 ![Seventeen seconds with Meridian: a line of light rises, parts and becomes the edges of the panels, the numbers and the map come, a short drive, and the light closes again](docs/welcome.webp)
 
-It welcomes you when you get in, and says goodbye when you leave. When you switch the car off, it shows the drive in numbers: how far, how long and, when it can be told, the fuel use.
+It welcomes you when you have got in and shut the door, and says goodbye when you switch the car off. Then it shows the drive in numbers: how far, how long and, when it can be told, the fuel use.
 
 Some things show only when they matter: a tire that loses air, an open door, the volume while you turn it, the lanes before a turn, the next speed limit, the minutes until the engine is warm.
 
@@ -165,8 +165,9 @@ node tools/publish.js --dry-run
 - A warning about a tire or a door shows only what the car itself sends. BMW's own warning comes first and still counts.
 - A value that does not come leaves its place empty. Nothing is guessed, with one exception: a car that is switched off and sends no speed shows 0.
 - The phone's map is never stretched. A small picture gets a small window.
-- Switched off, Meridian comes onto the cluster only when somebody has just got in, once, and never while the cluster is dark. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.
-- The welcome and the goodbye never hold anything back: the engine starts or BMW has a message, and the light is over.
+- Switched off, Meridian comes onto the cluster only when somebody has just got in and the doors are shut, once, and never while the cluster is dark. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.
+- The welcome and the goodbye never hold anything back: put it in gear, or BMW has something new to say, and the light is over.
+- While a door is open, the cluster takes its screen back for about eight seconds and shows BMW's own gauges. No app can draw there then, so Meridian's lights play before a door opens or after it is shut.
 - No speed, no renderer, too many errors or another theme on the screen: Meridian leaves, and BMW's gauges are back.
 - Nothing leaves the car.
 

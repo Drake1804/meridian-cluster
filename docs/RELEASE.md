@@ -4,6 +4,12 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.14**
+
+- **Fixed: the welcome and the goodbye could not be seen in the car.** While a door is open, the cluster takes its screen back for about eight seconds and shows BMW's gauges. No app can draw there then, and both lights played in just those seconds. Now the welcome waits until the doors are shut. If somebody else gets in during it, it starts again.
+- **The goodbye comes when you switch the car off**, before you open the door. After it you see the drive in numbers, and Meridian stays until you get out, as before.
+- **The welcome plays on when you start the engine**, as long as the car stays in P. It is over at once when you put it in gear or BMW has something new to say.
+
 **New in 0.1.13**
 
 - **A tire that loses air.** A card shows the car from above with all four pressures, how much is missing and what it should be. After seven seconds a small car with the pressure stays on the bottom line. It turns amber from 0.2 bar (3 psi) too little, and red once a fifth is missing.

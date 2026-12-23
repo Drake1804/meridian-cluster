@@ -59,16 +59,16 @@ class Model {
   us(what) { return this.o.set('unit_' + what) !== 'metric'; }
   metric() { return UNITS.every((k) => this.o.set(k) === 'metric'); }
 
-  /* Switched off, the theme stays until the driver has left, and it comes when somebody gets in: once each time, and only onto
-   * a cluster that has settled. For the cluster may go dark at any moment, and the drawing service takes layers that came less
+  /* Switched off, the theme stays until the driver has left, and it comes when somebody has got in and shut the door: once each
+   * time, and only onto a cluster that has settled. For the cluster may go dark at any moment, and the drawing service takes layers that came less
    * than ten seconds before that for the reason. Twice in ten minutes, and it locks the app out until the car has slept. So
    * after one such loss (trouble) the theme does not come onto a switched off car, and waits a little when it is started.
    * lit: for how many ms the cluster has been lit, -1 while it is dark */
   why(on, lit, trouble) {
-    const F = this.o.feed, c = F.car, m = this.o.set('modes'), calm = Math.min(lit, mono() - F.turned);
+    const F = this.o.feed, c = F.car, m = this.o.set('modes'), calm = Math.min(lit, mono() - F.turned), shut = mono() - F.door.at;
     if (F.isOff()) {
       if (!F.resting()) return 'the car is off'; if (on) return ''; if (!F.came) return 'the car is off';
-      if (trouble) return 'the car is off, and the cluster went dark a moment ago'; if (calm < 2000) return 'you have just got in';
+      if (trouble) return 'the car is off, and the cluster went dark a moment ago'; if (F.ajar()) return 'a door is open'; if (calm < 2000 || shut < 1000) return 'you have just got in';
     } else if (!on && trouble && calm < 5000) return 'the cluster went dark a moment ago';
     if (F.speed() === null) return 'no speed from the car';
     if (m === 'sport' && c.sport !== true) return 'only in Sport'; if (m === 'calm' && c.sport === true) return 'not in Sport';
@@ -108,7 +108,8 @@ class Model {
     return { time: (this.o.set('clock') === '24h' ? two(h) : h % 12 || 12) + ':' + two(m), date: this.metric() ? day + ' ' + n + ' ' + mon : day + ', ' + mon + ' ' + n };
   }
 
-  view() {
+  /* since: while the light welcomes the driver, only messages that have come after it began count */
+  view(since) {
     const now = mono(), wall = Date.now(), F = this.o.feed, c = F.car, on = (k) => this.o.set(k) !== 'off', V = {};
     const us = V.us = { speed: this.us('speed'), distance: this.us('distance'), temp: this.us('temp'), fuel: this.us('fuel') };
     const deg = (t) => String(Math.round(us.temp ? t * 1.8 + 32 : t)), far = (km) => { const x = us.distance ? km / MILE : km; return x < 99.95 ? x.toFixed(1) : String(Math.round(x)); };
@@ -138,7 +139,7 @@ class Model {
     const out = this.quiet('out', c.outside, 1), t = this.clock(wall);
     V.outside = out === null ? null : { num: deg(out), icy: out <= 3 }; V.time = t.time; V.date = t.date;
     V.trip = [far(F.trip.km), String(Math.floor(F.trip.ms / 60000))];
-    V.message = on('messages') && F.messages.on();
+    V.message = on('messages') && F.messages.on(since); V.stands = F.standing();
 
     // the phone's map
     const map = this.o.map(), wanted = on('map');
@@ -185,10 +186,10 @@ class Model {
     if (W.min === null || (min !== W.min && now - W.at > 15000 && (min < W.min || min > W.min + 1))) { W.min = min; W.at = now; } return W.min > 99 ? null : W.min;
   }
 
-  /* just switched off after a drive: how far, how long and what it took, for ten seconds. Not again before the car has moved */
+  /* just switched off after a drive: how far, how long and what it took, for ten seconds, at once when the light has said goodbye before. Not again before the car has moved */
   sum(now, us, far) {
     const F = this.o.feed, t = F.trip; if (t.km < this.sumKm) this.sumKm = 0;
-    if (F.off !== this.offOf) { this.offOf = F.off; this.sumAt = F.off && t.km - this.sumKm > 0.2 ? F.off.at : 0; if (F.off) this.sumKm = t.km; }
+    if (F.off !== this.offOf) { const ago = F.off ? now - F.off.at : 0; this.offOf = F.off; this.sumAt = F.off && t.km - this.sumKm > 0.2 && ago < 6000 ? (ago < 1000 ? now : now - SHOW.sum[0]) : 0; if (F.off) this.sumKm = t.km; }
     if (!this.sumAt || now - this.sumAt < SHOW.sum[0] || now - this.sumAt > SHOW.sum[1] || !F.resting()) return null;
     const m = Math.max(1, Math.floor(t.ms / 60000)), use = F.used(), mpg = use && us.fuel ? Math.min(235.215 / use.l, 199) : 0;
     return { far: far(t.km), time: m < 60 ? String(m) : Math.floor(m / 60) + ':' + two(m % 60), hours: m >= 60, use: !use ? '' : us.fuel ? (use.sure ? mpg.toFixed(1) : String(Math.round(mpg))) : burn(use.l, false) };

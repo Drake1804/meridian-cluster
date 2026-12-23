@@ -105,13 +105,13 @@ const POST = {
     if (o.scene) car.scene(o.scene); if (o.still) car.still(o.still); if (o.go) car.go(o.go); if (o.event) car.event(o.event); if (o.hold) car.hold(o.hold); if (o.set) car.set(o.set);
     if (o.raw) o.raw.forEach((r) => toApp({ t: 'feed', i: r[0], f: r[1], v: r[2], b: true }));      // as it is, whatever it is: how does the app take nonsense?
   },
-  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...}, see maptool.js } { cut: true } { screen: is the cluster lit } { guard: count losses as the service does, from none } { load: ms the cluster takes to load our picture } { late: ms some layers take longer }
+  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...}, see maptool.js } { cut: true } { screen: is the cluster lit } { guard: count losses as the service does, from none } { load: ms the cluster takes to load our picture } { late: ms some layers take longer } { lock: ms BMW's warning has the screen }
     if (o.map) render.setMap(o.map); if (o.others) render.others = o.others;                 // other apps on the cluster: { name: how many layers }
     if (o.hello) Object.assign(render.hello, o.hello);
     if (o.quarantine !== undefined) { render.quarantine = o.quarantine; if (render.client) render.client.destroy(); }      // as the service: the connection is closed, and the next one hears why
     if (o.restart) render.restart(o.restart);
     if (o.cut && render.client) render.client.destroy();
-    if (o.load !== undefined) render.load = o.load; if (o.late !== undefined) { render.late = o.late; if (!o.late && render.panel === 'shown') render._layers(); } if (o.guard !== undefined) render.watch(o.guard); if (o.screen !== undefined) render.screen(o.screen);
+    if (o.load !== undefined) render.load = o.load; if (o.late !== undefined) { render.late = o.late; if (!o.late && render.panel === 'shown') render._layers(); } if (o.guard !== undefined) render.watch(o.guard); if (o.screen !== undefined) render.screen(o.screen); if (o.lock) render.lock(o.lock);
   },
   async app(o) {                               // { restart, build, gone: [...], noScreens, saved: { the settings an earlier version left behind } } { set: { key: value } } { click } { open } { down: iface, on } { crash } { stop } { wipe } { panic: on } { heap: name }
     if (o.gone) gone = o.gone; if (o.noScreens !== undefined) noScreens = o.noScreens;
