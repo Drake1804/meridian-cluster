@@ -1,0 +1,191 @@
+'use strict';
+/* feed.js - what the car says, in plain units. It only listens: nothing here writes to the car.
+ *
+ * A value the car does not send, or stops sending, is null here, and its place on the screen stays empty. The first value
+ * of every signal goes to the app's log as it came, so that a drive shows what this car really has.
+ *
+ *   const feed = new Feed({ signals, log, onSpeed, onRpm });
+ *   feed.start(); feed.tick(); feed.car.oil ... feed.speed(), feed.rpm() */
+const { mono } = require('./motion');
+const { Messages } = require('./messages');
+
+const CDS = 'de.bmw.infotainment.vehicle.CDS', V2 = 'de.bmw.infotainment.vehicle.Vehicle2', KOMBI = 'de.bmw.infotainment.KombiIF';
+
+/* ---------- reading one value ---------- */
+const num = (v) => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : null; };
+const get = (o, k) => (o !== null && typeof o === 'object' ? o[k] : undefined);
+const scaled = (v, factor, none) => { const n = num(v); return n === null || n < 0 || n >= none ? null : n * factor; };
+
+const CONDITION = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5, PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
+const STAGE = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+
+const read = {
+  kmh: (v) => scaled(get(v, 'speedVehicleCentreOfGravity'), 0.015625, 65535),
+  rpm: (v) => scaled(get(v, 'actualValueRPMEngineCrankshaft'), 0.25, 65535),
+  water: (v) => { const n = num(get(v, 'temperatureEngineDrive')); return n === null || n < 1 || n >= 254 ? null : n - 48; },
+  oil: (v) => { const n = num(get(v, 'temperatureEngineOilDrive')); return n === null || n < 1 || n >= 254 ? null : n - 48; },
+  outside: (v) => { const n = num(get(v, 'temperatureExterior')); return n === null || n < 1 || n >= 254 ? null : n / 2 - 40; },
+  condition: (v) => { const c = get(v, 'statusConditionVehicle'), n = CONDITION[c] || num(c); return n === null || n < 1 || n >= 15 ? null : n; },
+  stage: (v) => { const s = get(v, 'statusActualStageDrive'); return typeof s === 'string' && /^[PRND]$/.test(s) ? s : STAGE[num(s)] || null; },
+  liters: (v) => { const n = num(get(v, 'fluidLevelFuelTank')); return n === null || n < 0 || n > 150 ? null : n; },
+  rangeKm: (v) => { const n = num(get(v, 'range')); return n === null || n < 0 || n >= 4095 ? null : n; },
+  /* the trip computer's average, whatever unit it is in, as liters per 100 km */
+  average: (v) => {
+    const raw = num(get(v, 'consumptionAverage1BC1')), unit = num(get(v, 'statusUnitOfMeasurementConsumptionBC'));
+    if (raw === null || raw <= 0 || raw >= 4095) return null;
+    const x = raw * 0.1;
+    return unit === 1 ? x : unit === 2 ? 282.481 / x : unit === 3 ? 235.215 / x : unit === 4 ? 100 / x : null;
+  },
+  /* sport, calm, or null while the car gives no mode */
+  mode: (v) => {
+    const m = get(v, 'actualValueModeDrivingExperience'), n = num(m);
+    if (typeof m === 'string' && n === null) return /SPORT/.test(m) ? 'sport' : /SIGNAL|INVALID|INIT|UNFILLED/.test(m) || !m ? null : 'calm';
+    return n === null || n <= 0 ? null : [1, 2, 3, 15, 16, 23, 28].indexOf(n) >= 0 ? 'sport' : n < 31 ? 'calm' : null;
+  },
+  /* cruise control: { set, on } or null. The set speed comes with its two halves swapped */
+  cruise: (v) => {
+    const f = get(v, 'activeFunctionDriverAssistenceSystemLDM'), x = num(get(v, 'displayXCC')) || 0, how = num(get(v, 'displayRequestSpeed')), raw = num(get(v, 'valueRequestSpeed'));
+    if (raw === null || raw <= 0 || raw >= 0xfff) return null;
+    const set = ((raw & 0xff) << 4) | ((raw >> 8) & 0xf);
+    const known = typeof f === 'string' ? /^(XCC|SLD|LIM|ACC|DCC)/.test(f) : x > 0;
+    if (!known || set < 5 || set > 250) return null;
+    return { set, on: /^XCC|^ACC|^DCC/.test(String(f)) ? (x & 8) !== 0 : how !== 6 };
+  },
+  /* a speed limit from the camera: { value, us } or null. Only with a unit the car names itself */
+  camera: (v) => {
+    const slots = get(v, 'trafficSign'), unit = String(get(get(v, 'trafficSignRecognition'), 'speedLimitUnit') || '');
+    const us = /MPH|MILE|MI_H/i.test(unit) ? true : /KM/i.test(unit) ? false : null;
+    if (!Array.isArray(slots) || us === null) return null;
+    const signs = slots.filter((s) => get(s, 'type') === 'SPEED_LIMIT' && num(s.value) >= (us ? 10 : 20) && num(s.value) <= 150 && (!s.firstSupplementalType || /^(NO|NONE|SIGNAL|UNFILLED|0)/.test(String(s.firstSupplementalType))));
+    signs.sort((a, b) => (num(b.timestampSec) || 0) - (num(a.timestampSec) || 0) || (num(get(a.location, 'x')) || 0) - (num(get(b.location, 'x')) || 0));
+    return signs.length ? { value: num(signs[0].value), us } : null;
+  },
+  ends: (v) => { const slots = get(v, 'trafficSign'); return Array.isArray(slots) && slots.some((s) => /WITHDRAWAL/.test(String(get(s, 'type')))); },
+  /* the other source gives a class in steps of 5 and no unit */
+  signClass: (v) => { const n = num(get(v, 'presentClassLimitSpeed')); return n === null || n < 4 || n > 26 ? null : n * 5; },
+  /* arrival, from the phone's route: seconds and meters, each may be missing */
+  goal: (v) => {
+    const s = num(get(v, 'travelTime')); let m = null;
+    ['distance', 'remainingDistance', 'distanceToDestination', 'formattedDistance'].some((k) => { const d = get(v, k); m = num(d); ['value', 'distance', 'rawDistance'].forEach((q) => { if (m === null) m = num(get(d, q)); }); return m !== null; });
+    return { s: s === null || s <= 0 || s > 345600 ? null : s, m: m === null || m <= 0 || m > 2e7 ? null : m };
+  }
+};
+
+/* ---------- all of it, kept up to date ---------- */
+class Feed {
+  constructor(o) {
+    this.o = o; this.log = o.log; this.subs = []; this.stopped = false; this.said = {}; this.lines = {};
+    this.car = { kmh: null, rpm: null, oil: null, water: null, outside: null, condition: null, stage: null, liters: null, rangeKm: null, average: null, sport: null, cruise: null, limit: null, goal: { s: null, m: null, at: 0 } };
+    this.at = { kmh: 0, rpm: 0 }; this.limitTill = 0;
+    this.trip = { km: 0, ms: 0, idle: 0 };
+    this.messages = new Messages();
+    this.steady = null; this.cruiseUs = null;                // cruise control's own unit, found out by comparing it with the speed
+    this.modeSeen = null; this.modeAt = 0; this.ticked = 0;
+  }
+
+  start() {
+    const c = this.car, now = mono;
+    const first = (name, f) => (v) => { if (!this.said[name]) { this.said[name] = true; this.note(name, v); } f(v); };
+    const watch = (key, iface, inst, handlers, clear, opts) => {
+      const h = {}; Object.keys(handlers).forEach((k) => { h[k] = first(key + '.' + k, handlers[k]); });
+      const sub = { key, iface, res: null, was: false, clear }; this.subs.push(sub);
+      Promise.resolve().then(() => this.o.signals.watch(iface, inst, h, this.log, opts)).then((res) => {
+        if (this.stopped) { if (res.shutdown) res.shutdown(); return; }
+        sub.res = res; if (res.error) this.log.info('car: no ' + key + ' (' + String(res.error).slice(0, 160) + ')');
+      }).catch((e) => this.log.warn('car: ' + key + ' ' + e));
+    };
+    const none = () => {};
+
+    watch('speed', V2, '1', { statusCarSpeed2: (v) => {
+      const n = read.kmh(v), t = now();
+      if (n !== null && c.kmh !== null && this.at.kmh) this.trip.km += c.kmh * Math.min(1500, t - this.at.kmh) / 3600000;
+      c.kmh = n; this.at.kmh = t; if (this.o.onSpeed) this.o.onSpeed(n);
+    } }, () => { c.kmh = null; });
+    watch('engine', CDS, '1', {
+      statusEngineSpeed2: (v) => { c.rpm = read.rpm(v); this.at.rpm = now(); if (this.o.onRpm) this.o.onRpm(c.rpm); },
+      statusEngineTemperature: (v) => { c.oil = read.oil(v); c.water = read.water(v); }
+    }, () => { c.rpm = c.oil = c.water = null; if (this.o.onRpm) this.o.onRpm(null); });
+    watch('condition', 'de.bmw.infrastructure.VehicleCondition', '1', { VehicleCondition: (v) => { c.condition = read.condition(v); } }, () => { c.condition = null; });
+    watch('outside', 'de.bmw.infrastructure.EnvironmentalInformation', '1', { ExteriorTemperature: (v) => { c.outside = read.outside(v); } }, () => { c.outside = null; });
+    watch('fuel', KOMBI, '1', {
+      statusRangeTankStatus: (v) => { c.liters = read.liters(v); c.rangeKm = read.rangeKm(v); },
+      statusBordcomputerAverage: (v) => { c.average = read.average(v); }
+    }, () => { c.liters = c.rangeKm = c.average = null; }, { pollMs: 10000 });
+    watch('gear', 'de.bmw.infrastructure.VehicleInformation', '1', { statusGearboxDrive: (v) => { c.stage = read.stage(v); } }, () => { c.stage = null; });
+    watch('mode', 'de.bmw.infotainment.drivingexcitement.FES', '1', { statusFESVehicleDynamicSwitchHMI: (v) => {
+      const m = read.mode(v); this.few('mode', get(v, 'actualValueModeDrivingExperience'));
+      if (m !== this.modeSeen) { this.modeSeen = m; this.modeAt = now(); }
+    } }, () => { this.modeSeen = null; c.sport = null; });
+    watch('cruise', 'de.bmw.infotainment.fasus.FASuS', '1', { displayDriverAssistenceSystemLongitudinalGuidance: (v) => {
+      this.few('cruise', v); const was = c.cruise; c.cruise = read.cruise(v);
+      if (!was || !c.cruise || was.set !== c.cruise.set || was.on !== c.cruise.on) this.steady = null;
+    } }, () => { c.cruise = null; });
+    watch('camera', 'de.bmw.environmentalmodel.SignRecognitionFrontCamera', '1', { TrafficSignRecognitionFrontCamera: (v) => {
+      const s = read.camera(v); if (s) { this.few('camera', s); c.limit = s; this.limitTill = now() + 600000; } else if (read.ends(v)) c.limit = null;
+    } }, () => { c.limit = null; });
+    watch('sign', 'de.bmw.dass.TrafficSignRecognition', '1', { TrafficSignRecognition: (v) => {      // no unit here: it only goes to the log until a drive shows what it means
+      this.few('sign class', get(v, 'presentClassLimitSpeed'));
+      const n = read.signClass(v); if (this.o.metric && this.o.metric() && n !== null) { c.limit = { value: n, us: false }; this.limitTill = now() + 120000; }
+    } }, none);
+    watch('messages', 'de.bmw.infotainment.checkcontrol.CheckControlMaster', '1', { basicList: (v) => this.messages.list(v) }, () => this.messages.clear());
+    watch('new messages', 'de.bmw.infotainment.KombiInterface_2', '1', { ccList: (v) => this.messages.colors(v), newCCMessage: (v) => this.messages.announce(v) }, none);
+    watch('reset', 'de.bmw.infotainment.resetlogic.ResetLogic', '1', { averageConsumption: none, currentConsumption: none }, none);
+    watch('route', 'de.bmw.infotainment.navigation.guiding.Guidance', 'Main_Instance', { finalDestinationInfo: (v) => { const g = read.goal(v); c.goal = { s: g.s, m: g.m, at: now() }; } }, () => { c.goal = { s: null, m: null, at: 0 }; });
+  }
+
+  stop() { this.stopped = true; this.subs.forEach((s) => { try { if (s.res && s.res.shutdown) s.res.shutdown(); } catch (e) { /* gone */ } }); this.subs = []; }
+
+  /* for the app's page: what has come from the car since the app runs, and what has not */
+  report() {
+    const names = [['speed', 'speed.statusCarSpeed2'], ['revs', 'engine.statusEngineSpeed2'], ['oil and water', 'engine.statusEngineTemperature'], ['outside', 'outside.ExteriorTemperature'], ['fuel', 'fuel.statusRangeTankStatus'], ['average', 'fuel.statusBordcomputerAverage'],
+      ['car on or off', 'condition.VehicleCondition'], ['drive mode', 'mode.statusFESVehicleDynamicSwitchHMI'], ['cruise control', 'cruise.displayDriverAssistenceSystemLongitudinalGuidance'], ['speed limit', 'camera.TrafficSignRecognitionFrontCamera'], ['BMW messages', 'messages.basicList'], ['arrival', 'route.finalDestinationInfo']];
+    const got = names.filter((n) => this.said[n[1]]).map((n) => n[0]);
+    return { got, not: names.map((n) => n[0]).filter((n) => got.indexOf(n) < 0) };
+  }
+
+  /* what the log keeps of a value: its first 400 letters. Of the route only its numbers: where it goes is nobody's business */
+  note(name, v) {
+    const hide = name.indexOf('route.') === 0 ? (k, x) => (typeof x === 'string' ? '(text)' : /lat|lon/i.test(k) ? '(place)' : x) : undefined;
+    let s; try { s = JSON.stringify(v, hide); } catch (e) { s = '(unreadable)'; } this.log.info('car: first ' + name + ' ' + String(s).slice(0, 400));
+  }
+  /* and the first changes of the ones nobody has seen in a car like this */
+  few(name, v) {
+    const L = this.lines[name] = this.lines[name] || { n: 0, last: '' }; let s; try { s = JSON.stringify(v); } catch (e) { s = String(v); }
+    if (L.n < 40 && s !== L.last) { L.n++; L.last = s; this.log.info('car: ' + name + ' ' + String(s).slice(0, 300)); }
+  }
+
+  /* about ten times a second */
+  tick() {
+    const now = mono(), dt = this.ticked ? Math.min(1000, now - this.ticked) : 0, c = this.car; this.ticked = now;
+    this.subs.forEach((s) => {
+      if (!s.res) return;
+      const on = !!s.res.available;
+      if (on !== s.was) { s.was = on; if (!on) { this.log.info('car: ' + s.key + ' stopped'); s.clear(); } }
+    });
+    if (this.modeSeen !== null && now - this.modeAt > 1200) c.sport = this.modeSeen === 'sport';      // the switch runs through other modes on its way
+    if (c.limit && now > this.limitTill) c.limit = null;                                         // an old sign may belong to another road
+    // the trip: since the car was started, and again after it stood switched off for a quarter of an hour
+    const awake = c.condition === null ? this.speed() > 0 || this.running() : c.condition === 10 || c.condition === 8;
+    if (awake) { if (this.trip.idle > 900000) this.trip = { km: 0, ms: 0, idle: 0 }; this.trip.idle = 0; this.trip.ms += dt; } else this.trip.idle += dt;
+    this.learn(now);
+  }
+
+  /* Cruise control does not say whether its number is mph or km/h. While it holds the car at a steady speed the two can be told apart. */
+  learn(now) {
+    const c = this.car; if (this.cruiseUs !== null || !c.cruise || !c.cruise.on || c.kmh === null || c.kmh < 30) { this.steady = null; return; }
+    const s = this.steady;
+    if (!s || Math.max(s.hi, c.kmh) - Math.min(s.lo, c.kmh) > 2) { this.steady = { t: now, lo: c.kmh, hi: c.kmh }; return; }
+    s.lo = Math.min(s.lo, c.kmh); s.hi = Math.max(s.hi, c.kmh);
+    if (now - s.t < 5000) return;
+    const r = c.kmh / c.cruise.set, km = r > 0.9 && r < 1.06, mi = r > 1.45 && r < 1.7;
+    if (km || mi) { this.cruiseUs = mi; this.log.info('car: cruise control counts in ' + (mi ? 'mph' : 'km/h') + ' (' + c.cruise.set + ' at ' + c.kmh.toFixed(1) + ' km/h)'); }
+    this.steady = null;
+  }
+
+  /* Signals only come when a value changes. A moving car changes its speed all the time, so silence means trouble; a standing one is quiet. */
+  speed() { const c = this.car; return c.kmh === null || (c.kmh >= 3 && mono() - this.at.kmh > 2500) ? null : c.kmh; }
+  rpm() { const c = this.car; return c.rpm === null || (c.rpm >= 300 && mono() - this.at.rpm > 2500) ? null : c.rpm; }
+  running() { const r = this.rpm(); return r !== null && r >= 400; }
+}
+
+module.exports = { Feed, read };

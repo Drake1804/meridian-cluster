@@ -1,0 +1,29 @@
+name: CI
+# Every check, on each push. The release workflow runs the same ones before it publishes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      # the car's own version, for the app; the bench around it needs a newer one
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 8.16.2
+      - run: echo "APP_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node tools/check-es2017.js
+      - run: node tools/check-node8.js
+      - run: node tools/test-release.js
+      - run: node bench/test.js

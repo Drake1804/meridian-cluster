@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian cluster theme</title>
+<meta name="claude:search" content="Interactive prototype of Meridian, a map-first instrument cluster theme for the BMW X5 with iDrive 7, drawn in the style of the 2027 X5. Pick a drive such as a cold start, the highway or the moment CarPlay connects, switch between Comfort and Sport, and move sliders for speed, revs and oil temperature. Dark digital dashboard: two slanted glass panels with a copper edge light beside a full-width map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Saira:wdth,wght@100..125,400..700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="car">
+  <header class="head">
+    <h1>Meridian</h1>
+    <p>A map-first cluster theme for the BMW X5 with iDrive 7</p>
+    <fieldset class="seg" id="mode"><legend class="unseen">Drive mode</legend>
+      <label><input type="radio" name="mode" value="comfort" checked><span>Comfort</span></label>
+      <label><input type="radio" name="mode" value="sport"><span>Sport</span></label>
+    </fieldset>
+  </header>
+
+  <div class="stick" id="stick">
+    <div class="stage" id="stage">
+      <canvas id="map" aria-hidden="true"></canvas>
+      <canvas id="ui" role="img" aria-label="The cluster: speed and range on the left, revs with oil and water temperature on the right, the map between and above them"></canvas>
+      <button type="button" class="shut" id="shut" aria-label="Leave full screen">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <p class="now" id="now" aria-live="polite"></p>
+
+  <div class="levers">
+    <div class="lever">
+      <label for="speed">Speed</label><output id="speedOut" for="speed"></output>
+      <input type="range" id="speed" min="0" max="100" step="1">
+    </div>
+    <div class="lever">
+      <label for="rpm">Revs</label><output id="rpmOut" for="rpm"></output>
+      <input type="range" id="rpm" min="0" max="6950" step="10">
+    </div>
+    <div class="lever">
+      <label for="oil">Oil temperature</label><output id="oilOut" for="oil"></output>
+      <input type="range" id="oil" min="-10" max="136" step="1">
+    </div>
+    <div class="run">
+      <button type="button" id="play" class="btn">Pause</button>
+      <button type="button" id="free" class="btn" disabled>Let go of sliders</button>
+      <button type="button" id="full" class="btn">Full screen</button>
+    </div>
+  </div>
+
+  <h2 class="lead">What it does. Press one to see it above.</h2>
+  <div class="fns" id="fns">
+    <button type="button" class="fn" data-do="city"><b>Everyday</b><span>The map is the screen and keeps <i id="share">57</i>% of what you can see. Speed on the left, engine on the right. Outside temperature, song and time sit along the foot.</span></button>
+    <button type="button" class="fn" data-do="connect"><b>CarPlay connects</b><span>The map comes up as soon as the phone connects, with or without a route. Until then the middle shows what is playing and the foot line counts the trip.</span></button>
+    <button type="button" class="fn" data-do="cold"><b>Cold engine</b><span>Frosted blocks are revs to stay out of. They start at 3,000 and go out one by one, the last at 176&nbsp;°F (80&nbsp;°C). Rev into them and they turn amber.</span></button>
+    <button type="button" class="fn" data-do="hot"><b>Hot engine</b><span>Oil and water each have a picture, a number and a line: blue is cold, white is right, red is hot. When one runs too hot, the panel's edge turns amber, then red.</span></button>
+    <button type="button" class="fn" data-do="highway"><b>Highway</b><span>The cruise speed stands in green next to the range. More than 5&nbsp;mph over the limit turns the speed and the left edge amber.</span></button>
+    <button type="button" class="fn" data-do="light"><b>Stop at a light</b><span>When the engine switches off, the rev bar dims and says READY, so zero revs never look like a stall.</span></button>
+    <button type="button" class="fn" data-do="song"><b>New song</b><span>Song and artist always sit in the foot line, with the progress below them. A new song opens into a card for six seconds.</span></button>
+    <button type="button" class="fn" data-do="call"><b>Phone call</b><span>The caller opens the same card as a new song. Once you talk, it folds to one line with the call time.</span></button>
+    <button type="button" class="fn" data-do="warn"><b>BMW warning</b><span>BMW's lamps, turn signals and messages always win. The foot line opens and shows BMW's own message.</span></button>
+  </div>
+
+  <div class="sets">
+    <fieldset class="seg"><legend>Navigation</legend>
+      <label><input type="radio" name="app" value="apple" checked><span>Apple Maps</span></label>
+      <label><input type="radio" name="app" value="google"><span>Google Maps</span></label>
+      <label><input type="radio" name="app" value="waze"><span>Waze</span></label>
+    </fieldset>
+    <fieldset class="seg"><legend>Map colors</legend>
+      <label><input type="radio" name="look" value="dark" checked><span>Dark</span></label>
+      <label><input type="radio" name="look" value="light"><span>Light</span></label>
+    </fieldset>
+    <fieldset class="seg"><legend>Units</legend>
+      <label><input type="radio" name="units" value="us" checked><span>mph, °F</span></label>
+      <label><input type="radio" name="units" value="eu"><span>km/h, °C</span></label>
+    </fieldset>
+    <fieldset class="seg"><legend>Layout check</legend>
+      <label><input type="checkbox" id="zones"><span>Show what BMW draws</span></label>
+    </fieldset>
+  </div>
+</div>
+
+<main class="paper">
+  <section>
+    <h2>What this is</h2>
+    <p>Meridian is a design for the screen behind the steering wheel of a BMW X5 (G05) with iDrive 7. The phone's map gets most of that screen. What a driver needs besides it stands on two dark glass panels, in the style of BMW's 2027 X5.</p>
+    <p>This page is a prototype. It runs in the browser with a simulated car, and the app for the real car is not built yet.</p>
+    <p>The theme looks the same in Comfort and in Sport. Some themes for this car come up only in Sport. That is a setting of theirs, not a limit of the car.</p>
+    <p>It is a personal project, not made by BMW and not connected with it.</p>
+  </section>
+
+  <section>
+    <h2>What is real here, and what is not</h2>
+    <p>The panels, the edge light and the wide numbers follow photos of the 2027 X5. A rev counter, oil and water could not be made out in them, so those are drawn new in the same style.</p>
+    <p>The hood curve, the lamps, BMW's gear window and the map's size come from theme authors who measured them on cars with this cluster. The places of the turn signals and of BMW's messages are estimates until they are checked in the car.</p>
+    <p>The map is a made-up town that stands in for the phone's picture. The simulated car warms up 12 times faster than a real one.</p>
+    <p>Waze sends its map but no turn or arrival data over CarPlay. Switch to Waze above and the turn card goes away. The head-up display stays BMW's.</p>
+  </section>
+
+  <section>
+    <h2>From here to the car</h2>
+    <ol class="steps">
+      <li><b>Refine this prototype.</b> Sizes, colors, what shows when. Cheap to change here, slow to change in the car.</li>
+      <li><b>Build the app on a test bench.</b> The bench runs the app and its drawing code on a Mac.</li>
+      <li><b>First car test: the wide map alone.</b> It should come up without a route, because the app that brings it asks the phone for it at once. Map and CarPlay music also share the car's Wi-Fi. If music stutters, the phone sends a smaller picture and the car scales it up.</li>
+      <li><b>Second car test: panels, temperatures, music.</b> The app writes down which signals the car answers. A missing one leaves its place empty and never shows a guess.</li>
+      <li><b>Daily driving,</b> then small corrections.</li>
+    </ol>
+  </section>
+
+  <footer>
+    <p>Builds on free work by others: cluster-render and Maps on cluster (robertnisipeanu), MGU App Kit (cauliflowermossgrape), the test bench and drawing engine of bimmer-lab, map hosting from Cluster Threeads (adivro-hub), warm-up logic from M Kombi (Nico1003). The lettering is Saira, a free typeface close to BMW's, because BMW's own is not free to use. Songs, covers and the radio station are invented. Prototype 3, December 2026.</p>
+  </footer>
+</main>
+
+<script src="js/map.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/cluster.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# made by the build
+dist/
+release/
+# BMW's SDK stays in the car
+oap-sdk/
+# pictures and results of the test bench
+bench/shots/
+__pycache__/
+node_modules/
+.DS_Store

@@ -1,0 +1,232 @@
+'use strict';
+/* shaders.js - everything that is not lettering is drawn by these small fragment shaders (GLSL ES 1.00): glass panels,
+ * rev bar, temperature scales, signs, lines. Each layer has its own small rectangle and shader; there are no loops, and
+ * every edge is smoothed by its distance in pixels.
+ *
+ * Common to all: u_r = the layer's rectangle in panel pixels, u_a = how visible its group is. The result is
+ * premultiplied (blend "premultiplied"). Positions are measured from the layer's own corner, so that they stay small. */
+
+const make = (name, body) => '#version 100\n// ' + name + '\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
+  'varying vec2 v_uv;\nuniform vec4 u_r;\nuniform float u_a;\n' + body;
+
+/* tan and cos of 20 degrees: the angle everything leans at */
+const LEAN = 'const float L = 0.36397;\nconst float N = 0.93969;\n';
+const OVER = 'void over(inout vec4 d, vec3 c, float a) { d = vec4(c * a, a) + d * (1.0 - a); }\n';
+const EASE = 'float ease(float k) { k = clamp(k, 0.0, 1.0); return k * k * (3.0 - 2.0 * k); }\n';
+/* how much of a Gaussian lies left of x: a soft edge, as a blurred shape has it */
+const SOFT = 'float soft(float x) { return 1.0 / (1.0 + exp(-1.7 * x)); }\n';
+/* share of a pixel (centre v) that lies between a and b */
+const SPAN = 'float span(float v, float a, float b) { return clamp(min(v + 0.5, b) - max(v - 0.5, a), 0.0, 1.0); }\n';
+/* dark gradients get half a step of noise, or they show bands */
+const GRAIN = 'float grain(vec2 p) { return (fract(52.98292 * fract(dot(p, vec2(0.0671106, 0.0058372)))) - 0.5) / 255.0; }\n';
+const WHITE = 'vec3(0.9412, 0.9608, 0.9804)';
+
+/* the light of a bright edge: glow, the slab itself, a fine line along its outer side. x from the edge's line, y from the top */
+const EDGE = 'void edge(inout vec4 o, vec3 c, float s, float y, float h, float t, float a, float clip) {\n' +
+  '  float m = (s - t * 0.5) * N, w = t * 0.5 * N;\n' +
+  '  over(o, c, 0.45 * (soft((m + w) / 8.0) - soft((m - w) / 8.0)) * soft(y / 8.0) * soft((h - y) / 8.0) * a * clip);\n' +
+  '  float iny = step(0.0, y) * step(y, h) * clip, k = y / h * 2.0;\n' +
+  '  over(o, k < 1.0 ? mix(mix(c, ' + WHITE + ', 0.22), c, k) : c * mix(1.0, 0.84, k - 1.0), clamp(s * N + 0.5, 0.0, 1.0) * clamp((t - s) * N + 0.5, 0.0, 1.0) * iny * a);\n' +
+  '  over(o, mix(c, ' + WHITE + ', 0.6), 0.75 * span(s * N, 0.0, 1.5) * iny * a);\n}\n';
+/* the edge's light falling onto the glass, and the thin lines at top and bottom */
+const GLOW = 'float fall(vec2 q) { float k = dot(q, vec2(190.0, -69.15)) / 40881.7; return k < 0.35 ? mix(0.24, 0.09, clamp(k / 0.35, 0.0, 1.0)) : mix(0.09, 0.0, clamp((k - 0.35) / 0.65, 0.0, 1.0)); }\n' +
+  'float topline(float x, float y, float w, float t) { return step(t, x) * step(x, t + w * 0.8) * step(0.0, y) * span(y, 0.0, 1.4) * 0.6 * clamp(1.0 - x / (w * 0.8), 0.0, 1.0); }\n' +
+  'float bottomline(float x, float y, float w, float h, float t, float d) { float k = (x - d) / (w * 0.92) * 2.0; return step(d + t - 2.0, x) * step(y, h) * span(y, h - 2.2, h) * (k < 1.0 ? mix(0.95, 0.5, max(k, 0.0)) : max(0.0, mix(0.5, 0.0, k - 1.0))); }\n';
+
+/* one of the two big panels. u_x: where its inner top corner is in the layer, u_side: 1 the right one, -1 its mirror image */
+const PANEL = make('panel', LEAN + OVER + SOFT + SPAN + GRAIN + EDGE + GLOW + 'uniform vec3 u_c;\nuniform float u_x, u_side, u_grow;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  float x = (p.x - u_x) * u_side, y = p.y, s = x - y * L, g = u_grow, f = y - 220.0;\n' +
+  '  const float D = 80.07;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  if (f > 0.0) {\n' +                                                                          // the floor: glossy black, a short reflection
+  '    float r = x - D;\n' +
+  '    over(o, vec3(0.0), clamp((r + 16.0) / 80.0, 0.0, 1.0));\n' +
+  '    float k = (f - 2.0) / 22.0, on = step(0.0, k) * step(k, 1.0), q = (r + k * 8.74) * N;\n' +
+  '    over(o, u_c, 0.4 * g * (1.0 - k) * on * clamp(q + 0.5, 0.0, 1.0) * clamp(12.2 - q + 0.5, 0.0, 1.0));\n' +
+  '    float e = length(vec2(r - 13.0, (f - 2.0) / 0.075)) / 290.0;\n' +
+  '    over(o, u_c, g * on * clamp(q - 12.2 + 0.5, 0.0, 1.0) * (e < 0.5 ? mix(0.3, 0.1, e * 2.0) : max(0.0, mix(0.1, 0.0, e * 2.0 - 1.0))));\n' +
+  '  } else {\n' +
+  '    float c = clamp((s - 12.0) * N + 0.5, 0.0, 1.0) * clamp((471.0 - s) * N + 0.5, 0.0, 1.0) * g, k = x / (471.0 + D);\n' +
+  '    vec4 v = k < 0.45 ? mix(vec4(0.0667, 0.0941, 0.1529, 0.95), vec4(0.0314, 0.0471, 0.0824, 0.95), max(k, 0.0) / 0.45) : k < 0.8 ? mix(vec4(0.0314, 0.0471, 0.0824, 0.95), vec4(0.0078, 0.0157, 0.0314, 0.92), (k - 0.45) / 0.35) : mix(vec4(0.0078, 0.0157, 0.0314, 0.92), vec4(0.0), min((k - 0.8) * 5.0, 1.0));\n' +
+  '    over(o, v.rgb, v.a * c);\n' +
+  '    over(o, u_c, fall(vec2(x - 13.0 - D * 0.5, y - 110.0)) * c);\n' +
+  '    over(o, u_c, topline(x, y, 471.0, 13.0) * g);\n' +
+  '    over(o, u_c, bottomline(x, y, 471.0, 220.0, 13.0, D) * g);\n' +
+  '  }\n' +
+  '  edge(o, u_c, s, y, 220.0, 13.0, g, step(220.0 * (1.0 - g), y));\n' +
+  '  o.rgb += grain(p) * o.a;\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* a closed card. u_g: its place in the layer and size, u_near: how much of its upper part is filled (-1: a card without that) */
+const CARD = make('card', LEAN + OVER + SOFT + SPAN + GRAIN + EDGE + GLOW + 'uniform vec3 u_c;\nuniform vec4 u_g;\nuniform float u_near;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  float x = p.x - u_g.x, y = p.y - u_g.y, w = u_g.z, h = u_g.w, D = h * L, s = x - y * L, ys = y - 10.0, xs = x - ys * L;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, vec3(0.0), 0.665 * (soft((xs - 8.0) * N / 15.0) - soft((xs - w) * N / 15.0)) * (soft(ys / 15.0) - soft((ys - h) / 15.0)));\n' +
+  '  float r = (w - s) * N, b = h - y, d = min(min((s - 8.0) * N, r), min(y, b));\n' +
+  '  if (r < 12.0 && y < 12.0) d = 12.0 - length(vec2(12.0 - r, 12.0 - y));\n' +
+  '  if (r < 7.0 && b < 7.0) d = 7.0 - length(vec2(7.0 - r, 7.0 - b));\n' +
+  '  float c = clamp(d + 0.5, 0.0, 1.0), k = x / (w + D);\n' +
+  '  over(o, k < 0.7 ? mix(vec3(0.0667, 0.0941, 0.1529), vec3(0.0314, 0.0471, 0.0824), max(k, 0.0) / 0.7) : mix(vec3(0.0314, 0.0471, 0.0824), vec3(0.0275, 0.0392, 0.0706), (k - 0.7) / 0.3), 0.95 * c);\n' +
+  '  over(o, u_c, fall(vec2(x - 9.0 - D * 0.5, y - h * 0.5)) * c);\n' +
+  '  over(o, u_c, topline(x, y, w, 9.0));\n' +
+  '  over(o, u_c, bottomline(x, y, w, h, 9.0, D));\n' +
+  '  edge(o, u_c, s, y, h, 9.0, 1.0, 1.0);\n' +
+  '  if (u_near >= 0.0) {\n' +
+  '    float q = (x - 9.0 - (y - 1.4) * L) * N;\n' +
+  '    over(o, vec3(0.2941, 0.5882, 1.0), 0.24 * clamp(q + 0.5, 0.0, 1.0) * clamp((w - 14.0) * u_near * N - q + 0.5, 0.0, 1.0) * span(y, 1.4, 100.4));\n' +
+  '    over(o, vec3(1.0), 0.12 * span(y, 100.0, 101.4) * span(x, 47.03, 35.03 + w));\n' +
+  '  }\n' +
+  '  o.rgb += grain(p) * o.a;\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* the revs: 14 blocks of 500, frosted where the oil is still too cold for them, red from 6,500. u_rpm in thousands,
+ * u_lim = how many blocks are free (a fraction while one thaws), u_over: revving into the frost */
+const REVS = make('revs', LEAN + OVER + EASE + SOFT + 'uniform float u_rpm, u_lim, u_over, u_live, u_grow;\n' +
+  'void main() {\n' +
+  '  vec2 q = v_uv * u_r.zw - vec2(20.0, 24.0);\n' +
+  '  float s = q.x - q.y * L, b = floor(s / 28.5), l = s - b * 28.5, t = clamp(q.y / 58.0, 0.0, 1.0);\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  if (b >= 0.0 && b < 14.0) {\n' +
+  '    float c = clamp((l - 2.0) * N + 0.5, 0.0, 1.0) * clamp((26.5 - l) * N + 0.5, 0.0, 1.0) * step(0.0, q.y) * step(q.y, 58.0);\n' +
+  '    bool hot = b > 12.5;\n' +
+  '    vec4 k = hot ? mix(vec4(0.9216, 0.1882, 0.1490, 0.95), vec4(0.5882, 0.0863, 0.0706, 0.85), t) : mix(vec4(0.7843, 0.8431, 0.9216, 0.17), vec4(0.6275, 0.7059, 0.8235, 0.07), t);\n' +
+  '    over(o, k.rgb, k.a * c);\n' +
+  '    if (!hot) {\n' +
+  '      k = t < 0.5 ? mix(vec4(0.5608, 0.8157, 1.0, 0.72), vec4(0.3451, 0.6431, 0.9098, 0.42), t * 2.0) : mix(vec4(0.3451, 0.6431, 0.9098, 0.42), vec4(0.2353, 0.5020, 0.7843, 0.24), t * 2.0 - 1.0);\n' +
+  '      over(o, k.rgb, k.a * ease(b + 1.0 - u_lim) * c);\n' +
+  '    }\n' +
+  '    float part = clamp(u_rpm * 2.0 - b, 0.0, 1.0);\n' +
+  '    if (part > 0.0) {\n' +                                                                      // brighter towards the front
+  '      float lit = mix(0.26, 0.98, pow(clamp((b * 0.5 + 0.4) / max(u_rpm, 0.5), 0.0, 1.0), 1.5));\n' +
+  '      vec3 m = hot ? vec3(1.0, 0.2745, 0.2196) : b > u_lim - 0.01 ? mix(' + WHITE + ', vec3(1.0, 0.6745, 0.1490), u_over) : ' + WHITE + ';\n' +
+  '      over(o, mix(m, mix(m, vec3(0.2353, 0.2902, 0.3765), 0.42), t), lit * c * (part < 1.0 ? clamp((part * 28.5 - l) * N + 0.5, 0.0, 1.0) : 1.0));\n' +
+  '    }\n' +
+  '    o *= ease(u_grow * 2.2 - b / 14.0);\n' +
+  '  }\n' +
+  '  float n = (s - u_rpm * 57.0) * N, y = q.y + 8.0;\n' +                                        // the front edge stands a little proud of the bar
+  '  if (u_rpm > 0.02 && abs(n) < 24.0) {\n' +
+  '    vec3 c = u_over > 0.5 ? vec3(1.0, 0.6745, 0.1490) : u_rpm > 6.5 ? vec3(1.0, 0.2745, 0.2196) : ' + WHITE + ';\n' +
+  '    over(o, c, 0.8 * (soft((n + 2.82) / 7.0) - soft((n - 2.82) / 7.0)) * (soft(y / 7.0) - soft((y - 74.0) / 7.0)));\n' +
+  '    over(o, c, clamp(3.32 - abs(n), 0.0, 1.0) * step(0.0, y) * step(y, 74.0));\n' +
+  '  }\n' +
+  '  gl_FragColor = o * u_live * u_a;\n}\n');
+
+/* pictures from the atlas: u_cell = place and size in it, u_px = one atlas pixel */
+const ART = 'uniform sampler2D u_atlas;\nuniform vec4 u_cell;\nuniform vec2 u_px;\n' +
+  'float art(vec2 p) { return p.x < u_cell.z && p.y < u_cell.w && p.x > 0.0 && p.y > 0.0 ? texture2D(u_atlas, (u_cell.xy + p) * u_px).r : 0.0; }\n';
+
+/* the numbers 1 to 7 over the revs */
+const SCALE = make('scale', OVER + EASE + ART + 'uniform float u_rpm, u_lim, u_live, u_grow;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  float v = floor((p.x + 3.5) / 57.0) + 1.0, lim = u_lim * 0.5;\n' +
+  '  bool hot = v > 6.5, cold = !hot && lim < 6.49 && v > lim + 0.01;\n' +
+  '  vec3 c = hot ? vec3(1.0, 0.4588, 0.4078) : cold ? vec3(0.6039, 0.8314, 1.0) : vec3(0.9569, 0.9686, 0.9804);\n' +
+  '  float a = hot || cold ? 0.9 : mix(0.62, 1.0, clamp((u_rpm - v + 0.35) / 0.35, 0.0, 1.0));\n' +
+  '  a *= art(p) * ease(u_grow * 2.2 - v / 7.0) * u_live * u_a;\n' +
+  '  gl_FragColor = vec4(c * a, a);\n}\n');
+
+/* the head of a small widget (icon and name) and the line under it. u_line: left, width, height; u_fill: filled pixels */
+const MARK = make('mark', OVER + SPAN + ART + 'uniform vec3 u_ci, u_cn, u_cf, u_line;\nuniform vec4 u_rule;\nuniform float u_fill;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, p.x < 50.0 ? u_ci : u_cn, art(p));\n' +
+  '  float y = span(p.y, 65.0, 65.0 + u_line.z);\n' +
+  '  over(o, u_rule.rgb, u_rule.a * y * span(p.x, u_line.x, u_line.x + u_line.y));\n' +
+  '  over(o, u_cf, y * span(p.x, u_line.x, u_line.x + u_fill));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* three names and three lines: what the foot line counts while no phone is there */
+const TRIP = make('trip', OVER + SPAN + ART + 'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, vec3(0.5765, 0.6275, 0.6902), art(p));\n' +
+  '  float k = p.x - 2.0, i = clamp(floor(k / 180.0), 0.0, 2.0);\n' +
+  '  over(o, vec3(1.0), 0.3 * span(p.y, 64.0, 66.4) * span(k - i * 180.0, 0.0, 154.0));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* a temperature: its icon, a scale in three parts (cold, right, hot), a leaning marker. u_z: how bright each part is, u_at: the marker, 0 to 1,
+ * u_c: its color and u_i: the icon's */
+const HEAT = make('heat', LEAN + OVER + SPAN + ART + 'uniform vec3 u_c, u_i, u_z;\nuniform float u_at;\n' +
+  'float slab(vec2 p, float x, float w) { float s = (p.x - x - (p.y - 51.5) * L) * N; return clamp(s + 0.5, 0.0, 1.0) * clamp(w * N - s + 0.5, 0.0, 1.0) * span(p.y, 51.5, 65.5); }\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, u_i, art(p));\n' +
+  '  float y = span(p.y, 57.0, 60.0);\n' +
+  '  over(o, vec3(0.3451, 0.7059, 1.0), u_z.x * y * span(p.x, 4.0, 58.94));\n' +
+  '  over(o, vec3(0.9333, 0.9529, 0.9725), u_z.y * y * span(p.x, 61.94, 135.3));\n' +
+  '  over(o, vec3(1.0, 0.2902, 0.2353), u_z.z * y * span(p.x, 138.3, 170.0));\n' +
+  '  float m = 7.0 + u_at * 154.0;\n' +
+  '  over(o, vec3(0.0157, 0.0235, 0.0431), slab(p, m - 5.5, 12.0));\n' +
+  '  over(o, u_c, slab(p, m - 2.5, 6.0));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+const ROUND = 'float inside(vec2 p, vec2 half_, float r) { vec2 q = abs(p) - half_ + r; return r - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0); }\n';
+
+/* the speed limit: the American plate, or the round sign of the rest of the world */
+const SIGN = make('sign', OVER + ROUND + ART + 'uniform float u_us;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw - u_r.zw * 0.5;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  vec3 paper = vec3(0.9020, 0.9176, 0.9294), ink = vec3(0.0824, 0.0980, 0.1176);\n' +
+  '  if (u_us > 0.5) {\n' +
+  '    over(o, paper, clamp(inside(p, vec2(31.0, 39.0), 8.0) + 0.5, 0.0, 1.0));\n' +
+  '    over(o, ink, clamp(1.6 - abs(inside(p, vec2(27.6, 35.6), 5.6)), 0.0, 1.0));\n' +
+  '    over(o, ink, art(p + vec2(28.0, 32.0)));\n' +
+  '  } else {\n' +
+  '    float r = length(p);\n' +
+  '    over(o, paper, clamp(37.5 - r, 0.0, 1.0));\n' +
+  '    over(o, vec3(0.8471, 0.1373, 0.1098), clamp(4.6 - abs(r - 31.8), 0.0, 1.0));\n' +
+  '  }\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* a plain rounded plate, for the number of an exit */
+const PLATE = make('plate', ROUND + 'uniform vec3 u_c;\nvoid main() { float a = clamp(inside(v_uv * u_r.zw - u_r.zw * 0.5, u_r.zw * 0.5, 5.0) + 0.5, 0.0, 1.0) * u_a; gl_FragColor = vec4(u_c * a, a); }\n');
+
+/* a cover: rounded corners, a hairline around it; dimmed with two bars while the music is paused */
+const COVER = make('cover', OVER + ROUND + SPAN + 'uniform sampler2D u_tex;\nuniform vec4 u_cell;\nuniform vec2 u_px;\nuniform float u_rad, u_pause;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw;\n' +
+  '  float d = inside(p - u_r.zw * 0.5, u_r.zw * 0.5, u_rad), q = u_r.z / 44.0;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, texture2D(u_tex, (u_cell.xy + p) * u_px).rgb, clamp(d + 0.5, 0.0, 1.0));\n' +
+  '  over(o, vec3(1.0), 0.14 * clamp(1.1 - abs(d - 0.6), 0.0, 1.0));\n' +
+  '  o *= mix(1.0, 0.55, u_pause);\n' +
+  '  over(o, vec3(1.0), u_pause * span(p.y, 13.0 * q, 31.0 * q) * (span(p.x, 15.0 * q, 20.0 * q) + span(p.x, 24.0 * q, 29.0 * q)));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* a line, partly filled. u_t: its own colour, u_f: the filled part, u_fill 0 to 1 (below 0: nothing) */
+const BAR = make('bar', OVER + SPAN + 'uniform vec4 u_t, u_f;\nuniform float u_fill;\n' +
+  'void main() {\n' +
+  '  float x = v_uv.x * u_r.z;\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, u_t.rgb, u_t.a);\n' +
+  '  over(o, u_f.rgb, u_f.a * step(0.0, u_fill) * span(x, 0.0, max(u_r.w, u_r.z * clamp(u_fill, 0.0, 1.0))));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* a call: the handset on green; a ring runs outwards while it rings (u_ring 1) */
+const CALL = make('call', OVER + ART + 'uniform float u_time, u_rad, u_out, u_ring;\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw - u_r.zw * 0.5;\n' +
+  '  float r = length(p), k = fract(u_time / 1.4);\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  over(o, vec3(0.2392, 0.8627, 0.5176), u_ring * (1.0 - k) * 0.7 * clamp(2.0 - abs(r - u_out * (0.72 + 0.4 * k)), 0.0, 1.0));\n' +
+  '  over(o, vec3(0.1373, 0.6392, 0.3529), clamp(u_rad - r + 0.5, 0.0, 1.0));\n' +
+  '  over(o, vec3(1.0), art(p + u_cell.zw * 0.5));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* the map runs out softly. u_g: darkness at the start, a place, the darkness there, at the end; u_ax: direction and offset */
+const SHADE = make('shade', 'uniform vec4 u_g;\nuniform vec3 u_ax;\n' +
+  'void main() { float t = clamp(dot(v_uv, u_ax.xy) + u_ax.z, 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (t < u_g.y ? mix(u_g.x, u_g.z, t / u_g.y) : mix(u_g.z, u_g.w, (t - u_g.y) / (1.0 - u_g.y))) * u_a); }\n');
+
+/* black all over, except where BMW shows gear and drive mode */
+const BACK = make('backdrop', 'uniform vec4 u_hole;\nvoid main() { vec2 p = v_uv * u_r.zw; float h = step(u_hole.x, p.x) * step(p.x, u_hole.x + u_hole.z) * step(u_hole.y, p.y) * step(p.y, u_hole.y + u_hole.w); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - h) * u_a); }\n');
+const VEIL = make('veil', 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, u_a * step(0.0, u_r.z)); }\n');
+
+module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACK, VEIL };
