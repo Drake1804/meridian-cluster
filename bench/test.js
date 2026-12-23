@@ -8,7 +8,10 @@ const path = require('path');
 const { fork } = require('child_process');
 const eyes = require('./eyes');
 const { I } = require('./car');
+const { FRESH } = require('./maptool');
 const spec = require('../apps/meridian_cluster/app.json');
+const { pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
+const { wayTo } = require('../apps/meridian_cluster/turns');
 
 const PORT = 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
@@ -20,7 +23,7 @@ const call = (method, p, o) => new Promise((ok, no) => {
 });
 const car = (o) => call('POST', '/car', o), cr = (o) => call('POST', '/cr', o), app = (o) => call('POST', '/app', o), set = (o) => app({ set: o });
 const still = (o) => car({ still: Object.assign({ kmh: 45, rpm: 1650 }, o) });
-const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.mapShown; see.stats = r.stats; see.refused = r.refused; return see; };
+const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.map.shows; see.made = r.map.made.join(); see.quiet = r.quiet; see.stats = r.stats; see.refused = r.refused; return see; };
 const show = (s) => { const c = Object.assign({}, s); ['alpha', 'stats', 'refused', 'app', 'moves'].forEach((k) => delete c[k]); return JSON.stringify(c); };
 
 /* waits until f holds, or says what there was instead */
@@ -38,10 +41,12 @@ const fits = (s, w) => Object.keys(w).filter((k) => {
 async function reads(w, ms) {
   let bad = []; try { return await until('', (s) => { bad = fits(s, w); return !bad.length; }, ms); } catch (e) { throw new Error('should be ' + bad.map((k) => k + ' = ' + (w[k] instanceof RegExp || typeof w[k] === 'function' ? String(w[k]) : JSON.stringify(w[k]))).join(', ') + e.message.slice(e.message.indexOf('\n'))); }
 }
-const HOLE = '1190,660,260,60', BOX = '640,606,540,114';
+const HOLE = '1190,660,260,60', BOX = '640,606,540,114', WIDE = '144,0,1632,656', SMALL = '416,88,1088,480';
 const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: null, driving: null,
-  'big.title': null, 'big.sub': null, 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['Mira Holt', 'dim'], arrow: '<turnR>', dist: '400 ft', exit: null, road: 'Harbor Ave', arrive: /^1?\d:\d\d$/, left: /^12 min · 8\.\d mi$/, flag: '<flag>', map: true, shown: true, holes: HOLE, 'dial.lim': 13, 'dial.live': 1, 'dial.grow': 1 };
+  'big.title': null, 'big.sub': null, 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['Mira Holt', 'dim'], arrow: '<turnR>', dist: '400 ft', exit: null, road: 'Harbor Ave', arrive: /^1?\d:\d\d$/, left: /^12 min · 8\.\d mi$/, flag: '<flag>', map: true, shown: true, window: WIDE, made: '1632,656', holes: HOLE, 'dial.lim': 13, 'dial.live': 1, 'dial.grow': 1 };
 const NOTHING = { theme: false, holes: '' };
+const METRIC = { unit_speed: 'metric', unit_distance: 'metric', unit_temp: 'metric', unit_fuel: 'metric' };
+const TOOL = Object.assign({}, FRESH); delete TOOL.picture;                              // Maps on cluster as it should be. The car says whether the phone sends a map
 
 /* ---------- the start ---------- */
 test('start: everything an everyday drive shows', async () => { await still({}); await app({ restart: true }); await reads(DRIVE, 9000); });
@@ -53,11 +58,38 @@ test('start: off in the settings, then the button', async () => {
 });
 
 /* ---------- settings ---------- */
-test('settings: kilometers and Celsius', async () => {
-  await set({ units: 'metric' }); await car({ set: { us: false } }); await still({ limit: 50, eco: 24.8 });
+test('units: all of them metric, and so is the phone', async () => {
+  await set(METRIC); await car({ set: { us: false } }); await still({ limit: 50, eco: 24.8 });
   await reads({ speed: '48', unit: 'km/h', limit: '50', range: '502 km', oil: '101°C', water: '95°C', outside: '6°C', dist: '130 m', left: /^12 min · 13\.\d km$/, date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ });
   await still({ limit: 120, map: false, phone: false, eco: 9.5 }); await reads({ limit: '120', average: '25 l/100 km', trip: / km$/, driving: / min$/ }, 8000);
   await still({ limit: 50, map: false, phone: false, eco: 24 }); await reads({ average: '9.8 l/100 km' }, 8000);
+});
+test('units: each on its own', async () => {
+  const us = { speed: '30', unit: 'mph', limit: '30', range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', dist: '400 ft', left: DRIVE.left, date: DRIVE.date };
+  for (const [key, w] of [['unit_speed', { speed: '48', unit: 'km/h' }], ['unit_distance', { range: '502 km', dist: '120 m', left: /^12 min · 13\.\d km$/ }], ['unit_temp', { oil: '101°C', water: '95°C', outside: '6°C' }], ['unit_fuel', {}]]) {
+    await set({ [key]: 'metric' }); await reads(Object.assign({}, us, w)); await set({ [key]: 'us' }); await reads(us);
+  }
+  await set({ unit_speed: 'metric' }); await still({ kmh: 60, limit: 30 }); await reads({ speed: ['63', 'amber'], limit: '30' }); await still({ kmh: 47, limit: 30 }); await reads({ speed: ['50', 'ink'] }); await set({ unit_speed: 'us' });      // the sign says 30 miles an hour
+  await still({ map: false, phone: false }); await set({ unit_fuel: 'metric' }); await reads({ average: '9.5 l/100 km', trip: / mi$/, range: '312 mi' }, 8000);
+  await set({ unit_fuel: 'us', unit_distance: 'metric' }); await reads({ average: '24.8 mpg', trip: / km$/, range: '502 km', speed: '30', oil: '214°F' });
+});
+test('units: the way to a turn, when the phone counts otherwise', async () => {
+  const say = (t, us) => { const w = t.split(' '), r = wayTo({ dist: w[0], unit: w[1] }, us); return r.dist + ' ' + r.unit; };
+  const bad = [['0.1 mi', false, '160 m'], ['0.5 mi', false, '800 m'], ['1.2 mi', false, '1.9 km'], ['120 mi', false, '193 km'], ['50 ft', false, '20 m'], ['400 ft', false, '120 m'], ['500 yd', false, '450 m'], ['0.5 mi', true, '0.5 mi'], ['500 yd', true, '500 yd'],
+    ['10 m', true, '50 ft'], ['130 m', true, '450 ft'], ['160 m', true, '0.1 mi'], ['13,2 km', true, '8.2 mi'], ['250 km', true, '155 mi'], ['0,5 km', false, '0.5 km'], ['40 m', false, '40 m']].filter((x) => say(x[0], x[1]) !== x[2]);
+  if (bad.length) throw new Error(bad.map((x) => x[0] + ' is ' + say(x[0], x[1]) + ', should be ' + x[2]).join(', '));
+  await car({ set: { us: false } }); await still({ turn: { type: 'left', road: 'Harbor Ave', exit: '', big: false, d: 640 } }); await reads({ dist: '0.4 mi', road: 'Harbor Ave' }); await set({ unit_distance: 'metric' }); await reads({ dist: '650 m' });
+});
+test('units: cruise control counts in its own', async () => {
+  // its number is in mph and the driver reads km/h: known after five steady seconds, and from then on for good
+  await app({ saved: { unit_speed: 'metric' }, restart: true }); await reads({ speed: '48', unit: 'km/h' }, 9000); await still({ kmh: 72.4, cruise: 45 }); await reads({ cruise: ['72', 'green'] }, 12000);
+  await app({ restart: true }); const s = await until('cruise control', (x) => x.cruise !== undefined, 9000); if (s.cruise !== '72') throw new Error('after a new start it says ' + s.cruise);
+});
+test('units: what an earlier version saved', async () => {
+  await app({ saved: { units: 'metric', clock: '24h' }, restart: true }); await reads({ speed: '48', unit: 'km/h', range: '502 km', oil: '101°C', date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ }, 9000);
+  let v = (await call('GET', '/state')).settings.values; if ('units' in v || Object.keys(METRIC).some((k) => v[k] !== 'metric') || v.clock !== '24h') throw new Error('the settings are now ' + JSON.stringify(v));
+  await set({ unit_temp: 'us' }); await reads({ speed: '48', oil: '214°F' }); await app({ restart: true }); await reads({ speed: '48', oil: '214°F' }, 9000);
+  await app({ saved: { units: 'us' }, restart: true }); await reads(DRIVE, 9000); v = (await call('GET', '/state')).settings.values; if (Object.keys(METRIC).some((k) => v[k] !== 'us')) throw new Error('the settings are now ' + JSON.stringify(v));
 });
 test('settings: true speed or as BMW shows it', async () => { await set({ speed: 'true' }); await reads({ speed: '28' }); await set({ speed: 'bmw' }); await reads({ speed: '30' }); });
 test('settings: 24-hour clock', async () => {
@@ -82,15 +114,52 @@ test('settings: only in Sport, only outside Sport', async () => {
   await still({ mode: 'SPORT_DYNAMIC' }); await reads(NOTHING); await set({ modes: 'all' }); await reads(DRIVE);
 });
 
+/* ---------- the phone's map ---------- */
+const IN_FULL = 'on the cluster, in full size', IN_SMALL = 'on the cluster, but small. For the full size: ';
+const small = (why) => Object.assign({}, DRIVE, { window: SMALL, made: '1088,480', 'page.Phone map': (t) => String(t).indexOf(IN_SMALL) === 0 && why.test(t.slice(IN_SMALL.length)) });
+test('map: the picture, its window and what we ask for are of one size', async () => {
+  const l = require('../apps/meridian_cluster/cluster-map-layouts.json').layouts; if (l.length !== 1 || FULL.join() !== [l[0].w, l[0].h].join()) throw new Error('phonemap.js and cluster-map-layouts.json differ');
+  await reads(Object.assign({}, DRIVE, { 'page.Phone map': IN_FULL }));
+});
+test('map: small, and what to do about it', async () => {
+  const RESTART = /^restart the head unit \(Store > Settings\), then connect the phone again$/;
+  for (const [m, why] of [[{ sizes: 'one', plan: 'all' }, RESTART], [{ plan: '' }, RESTART], [{ plan: 'one' }, /^the CarPlay in this car does not offer it$/], [{ sizes: 'off', plan: 'all' }, /^restart the head unit .*\. CarPlay said: the phone refused the built-in layouts: carplay's one area$/], [{ sizes: 'old' }, /^update Maps on cluster in the Store$/], [{ sizes: 'all', takes: null }, /^connect the phone again\./]]) {
+    await cr({ map: m }); await reads(small(why), 12000);
+  }
+  await cr({ map: TOOL }); await reads(DRIVE, 12000);
+});
+test('map: small at first, in full size later', async () => {
+  // a phone that needs seven seconds for our size. Its small picture never fills the large window
+  await still({ phone: false, map: false, guided: false, turn: null }); await reads({ map: false }); await cr({ map: { takes: 7000 } }); await still({}); const seen = [], end = Date.now() + 16000; let s;
+  do { s = await look(); if (s.map) { const k = s.window + ' with ' + s.made; if (seen.indexOf(k) < 0) seen.push(k); } await wait(50); } while (Date.now() < end && s.window !== WIDE);
+  if (seen[0] !== SMALL + ' with 1088,480' || seen[seen.length - 1] !== WIDE + ' with 1632,656' || seen.indexOf(WIDE + ' with 1088,480') >= 0) throw new Error('windows and pictures: ' + seen.join(' | '));
+});
+test('map: the car stands, and so does the map', async () => {
+  const s = await reads(DRIVE), t = s.quiet; await stays('the map', (x) => x.map && x.window === WIDE && x.page['Phone map'] !== 'Maps on cluster is not running', 14000); const q = (await look()).quiet; if (q < 13000) throw new Error('this proves nothing: Maps on cluster has written its files ' + q + ' ms ago (' + t + ')');
+  await still({ phone: false, map: false, guided: false, turn: null }); await reads({ map: false, hint: 'Waiting for your phone', 'page.Phone map': 'waiting for your phone' }); await stays('the hint', (x) => x.hint === 'Waiting for your phone' && x.page['Phone map'] === 'waiting for your phone', 9000);
+});
+test('map: Maps on cluster breaks down with “showing” as its last word', async () => {
+  await cr({ map: { dead: true } }); await reads({ map: false, 'big.title': 'Paper Lanterns', hint: null, 'page.Phone map': 'Maps on cluster is not running' }, 12000); await stays('no map', (s) => !s.map, 2500);
+  await app({ restart: true }); await reads({ theme: true, map: false, 'big.title': 'Paper Lanterns', 'page.Phone map': 'Maps on cluster is not running' }, 16000); await stays('no map after a new start', (s) => !s.map, 5000); await cr({ map: { dead: false } }); await reads(DRIVE, 9000);
+});
+test('map: how Maps on cluster words the size of its picture', () => {
+  const sps = (s) => 'decoder: up (812 frames decoded), output in display order\nsps: udp: High (profile_idc 100) level 4.0, ' + s + ', pic_order_cnt_type 2, bitstream_restriction none\nstream: whole\n', aa = '\naa layouts: no session\n';
+  const areas = 'session 3 1920x720 [0 1088x480+0+0 woc/map, 1 1920x720+0+0 woc/panel, 2 1632x656+0+0 meridian_cluster/wide]; wanted meridian_cluster/wide (asked for area 2); active ';
+  const list = [[sps('1920x720') + 'layouts: ' + areas + 'meridian_cluster/wide: 1632x656+0+0 made at 1632x656; last notice 1632x656+0+0 at 81234 ms' + aa, '1632,656 sizes '], [sps('1920x720') + 'layouts: ' + areas + 'woc/map: 1088x480+0+0 made at 1088x480; no notice' + aa, '1088,480 sizes '],
+    [sps('1088x480') + 'layouts: no session' + aa, '1088,480 one '], [sps('1088x480') + 'layouts: session off (off)' + aa, '1088,480 off off'], [sps('1088x480') + 'layouts: session off (Cinemo refused the areas: carplay\'s one area)' + aa, '1088,480 off Cinemo refused the areas: carplay\'s one area'],
+    [sps('1088x480'), '1088,480 old '], ['', '1088,480 old '], [sps('1920x1080') + 'layouts: no session\naa layouts: ' + areas + 'meridian_cluster/wide: 1632x656+144+0 made at 1632x656; no notice; last switch: 312 ms\n', '1632,656 sizes ']];
+  const bad = list.map(([t, w]) => { const p = pictureOf(t), is = p.size.join() + ' ' + p.how + ' ' + p.why; return is === w ? '' : is + ' instead of ' + w; }).filter(Boolean); if (bad.length) throw new Error(bad.join(' | '));
+});
+
 /* ---------- the app's own page ---------- */
 test('page: the phone’s map, with the theme stopped', async () => {
   const says = (t) => ({ 'page.Phone map': t }), OFF = 'comes with the theme';
-  await reads(says('on the cluster')); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({ theme: false, 'page.Theme': 'stopped' }, says(OFF)), 3000);
+  await reads(says(IN_FULL)); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({ theme: false, 'page.Theme': 'stopped' }, says(OFF)), 3000);
   await stays('Maps on cluster runs all the time', (s) => s.page['Phone map'] === OFF, 8000);                  // longer than one word from it is good for
   await cr({ map: { tool: false } }); await reads(says('Maps on cluster is not running'), 9000); await cr({ map: { tool: true } }); await reads(says(OFF), 4000);
   await set({ autostart: 'off' }); await wait(700); await app({ restart: true }); const s = await until('the page', (x) => x.page.Theme === 'stopped', 9000);
   if (s.page['Phone map'] !== OFF) throw new Error('the first page says: ' + s.page['Phone map']);
-  await set({ autostart: 'on' }); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({}, DRIVE, says('on the cluster')));
+  await set({ autostart: 'on' }); await app({ click: 'BTN_TOGGLE' }); await reads(Object.assign({}, DRIVE, says(IN_FULL)));
 });
 
 /* ---------- the engine ---------- */
@@ -204,7 +273,7 @@ test('nonsense from the car, in every signal', async () => {
     const from = Date.now(); let why = '';
     try {
       if (failed) await app({ restart: true, gone: [], noScreens: false, panic: false }); failed = false;
-      await cr({ map: { tool: true, bmwRoute: false, blocked: '' }, others: {} }); await car({ set: { us: true, app: 'apple', mode: 'COMFORT', missing: {} } }); await still({}); await set(base); await reads(DRIVE, 12000);
+      await cr({ map: TOOL, others: {} }); await car({ set: { us: true, app: 'apple', mode: 'COMFORT', missing: {} } }); await still({}); await set(base); await reads(DRIVE, 12000);
       const n = (await look()).refused, at = Date.now(); await t.f(); const s = await look(); if (s.refused !== n) why = 'the drawing service refused something';
       const log = (await call('GET', '/log?n=400')).filter((l) => l.at >= at && (l.l === 'error' || l.l === 'warn') && !(t.o.lines && t.o.lines.test(l.s))); if (log.length) why = 'in the log: ' + log.slice(0, 4).map((l) => l.s.slice(0, 300)).join(' | ');
     } catch (e) { why = e.message; }

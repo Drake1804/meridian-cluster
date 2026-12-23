@@ -44,7 +44,7 @@ module.exports = function eyes(json, now) {
   });
   Object.keys(THINGS).forEach((n) => { const l = s.items.get(THINGS[n].ref); if (l && l.visible && l.links.u_a && value(l.links.u_a)[0] > 0.3) see.on[n] = true; });
   Object.keys(T.D).forEach((n) => { const v = value(T.D[n].ref); see.dial[n] = v.length === 1 ? Math.round(v[0] * 1000) / 1000 : v; });
-  const h = s.hosting('map'); see.theme = true; see.hosted = !!h; see.map = !!(h && h.state === 'live') && !see.on.veil; see.holes = Object.keys(json.cutouts).map((k) => json.cutouts[k]).map((c) => [c.x, c.y, c.w, c.h].join()).sort().join(' + ');
+  const h = s.hosting('map'); see.theme = true; see.hosted = !!h; see.map = !!(h && h.state === 'live') && !see.on.veil; const H = json.hosts.map; if (see.map) see.window = [H.x, H.y, H.w, H.h].join(); see.holes = Object.keys(json.cutouts).map((k) => json.cutouts[k]).map((c) => [c.x, c.y, c.w, c.h].join()).sort().join(' + ');
   see.moves = 0; s.items.forEach((i) => { if (i.anims) see.moves += Object.keys(i.anims).length; });
   return see;
 };

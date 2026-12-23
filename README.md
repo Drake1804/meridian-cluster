@@ -4,7 +4,7 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 ![Meridian with a route](docs/meridian.jpg)
 
-So far Meridian has run on the test bench only. It has not been in a car yet. The pictures are from the bench, with an invented map and invented songs.
+It runs in one car so far, an X5 xDrive40i. The pictures are from the test bench, with an invented map and invented songs.
 
 ![Six states: with a route, without one, before the phone connects, cold engine, over the limit, on a call](docs/states.jpg)
 
@@ -15,8 +15,9 @@ You need the [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the he
 1. **Stop the theme you have now.** Open its app, stop it, and turn off its start with the car. Meridian stays off the screen as long as another theme is on it.
 2. **In the car's settings, set Instrument cluster > Central display area to Map view.**
 3. **Add this repository to the Store**: Sources > Add source (under Settings in older versions), type `Drake1804/meridian-cluster`, pick **Releases**.
-4. **Install Meridian.** The Store brings Maps on cluster and the cluster renderer along if they are missing. Restart the head unit when it asks.
-5. **Open Meridian once.** Its page says what works and what is missing.
+4. **Install Meridian.** The Store brings Maps on cluster and the cluster renderer along if they are missing.
+5. **Restart the head unit once, even if nothing asks for it**: Settings > Restart head unit in the Store. Connect the phone after that. Only then does CarPlay offer the map in the size of the theme. Before, it is small.
+6. **Open Meridian once.** Its page says what works and what is missing.
 
 To take it off again: **Stop theme** on its page gives you BMW's gauges back at once, and the Store removes the app.
 
@@ -28,7 +29,7 @@ The branch `main` works as a source too. The car then builds the app itself, whi
 |---|---|---|
 | Theme | on the cluster | It says why BMW's gauges are showing, or which other theme to stop |
 | Cluster renderer | connected | Install or update Maps on cluster in the Store |
-| Phone map | on the cluster | Set Map view (step 2), connect the phone, or start a route once |
+| Phone map | on the cluster, in full size | Set Map view (step 2), connect the phone, or start a route once. If the map is there but small, the line says what to do. Most often it is the restart in step 5 |
 | Speed, revs | both have numbers | Without a speed the theme stays off |
 | From the car | 12 of 12 kinds of values | The next line names the missing ones |
 | Not seen yet | nothing is missing | Their places on the cluster stay empty |
@@ -42,13 +43,18 @@ The branch `main` works as a source too. The car then builds the app itself, whi
 |---|---|
 | Start with the car | on, off |
 | Show the theme in | every drive mode, Sport only, every mode except Sport |
-| Units | mph and °F, km/h and °C |
+| Speed in | mph, km/h |
+| Distance in | miles, kilometers |
+| Temperature in | Fahrenheit, Celsius |
+| Fuel use in | mpg, l/100 km |
 | Speed shown | as BMW shows it, true speed |
 | Clock | 12-hour, 24-hour |
 | Phone map | on, off |
 | Turn card | on, off |
 | Rev limit while the oil is cold | on, off |
 | Room for BMW's messages | on, off |
+
+The way to a turn is in the unit you chose for distances, whatever the phone counts in. A speed limit stays the number on the sign. The date has the day before the month once all four units are metric.
 
 The line under the range counts from 83 liters, the tank of the X5 xDrive40i, because the car sends only how many liters are left. For a car with another tank, change `TANK` in [model.js](apps/meridian_cluster/model.js).
 
@@ -66,7 +72,7 @@ Then open http://localhost:8078. The buttons choose drives, events, modes and se
 node bench/test.js
 ```
 
-Runs every check: all settings, the app's own page, a phone that comes and goes, calls, lost signals, crashes, another theme. It takes about ten minutes. A word after it picks the checks whose name has that word.
+Runs every check: all settings, the app's own page, a phone that comes and goes, its map in every size, calls, lost signals, crashes, another theme. It takes about ten minutes. A word after it picks the checks whose name has that word.
 
 ```bash
 node bench/drive.js 20
@@ -86,7 +92,7 @@ node tools/check-es2017.js
 node tools/check-node8.js
 ```
 
-A car refuses the whole app when the app asks for one name the car does not have. So one check installs it on a pretend head unit, with the Store's own installer, which it fetches from GitHub. That head unit has the names in [car-services.json](tools/car-services.json), all of them seen in cars:
+A car refuses the whole app when the app asks for one name the car does not have. So one check installs it on a pretend head unit, with the Store's own installer, which it fetches from GitHub. That head unit has the names in [car-services.json](tools/car-services.json), all of them seen in cars. The same check asks Maps on cluster's own code whether it finds the size of our map in the installed app:
 
 ```bash
 node tools/test-install.js
@@ -123,6 +129,7 @@ node tools/publish.js --dry-run
 |---|---|
 | `apps/meridian_cluster/main.js` | the app: starts and stops the theme, its page on the central display |
 | `feed.js`, `media.js`, `messages.js`, `turns.js`, `nav.js` | listen to the car: gauges, song and calls, BMW's messages, turns |
+| `phonemap.js` | whether the phone's map is on the cluster, and how large its picture is |
 | `model.js` | decides what to show, in plain values |
 | `theme.js`, `shaders.js`, `letters.js`, `motion.js` | draw it on the cluster |
 | `art/` | lettering and icons, made by `bench/bake.js` |
@@ -138,6 +145,7 @@ node tools/publish.js --dry-run
 - It only listens. It never sends anything to the car's control units.
 - BMW's warnings come first: the foot line opens for them.
 - A value that does not come leaves its place empty. Nothing is guessed.
+- The phone's map is never stretched. A small picture gets a small window.
 - No speed, no renderer, too many errors or another theme on the screen: Meridian leaves, and BMW's gauges are back.
 - Nothing leaves the car.
 

@@ -178,9 +178,12 @@ class Feed {
     s.lo = Math.min(s.lo, c.kmh); s.hi = Math.max(s.hi, c.kmh);
     if (now - s.t < 5000) return;
     const r = c.kmh / c.cruise.set, km = r > 0.9 && r < 1.06, mi = r > 1.45 && r < 1.7;
-    if (km || mi) { this.cruiseUs = mi; this.log.info('car: cruise control counts in ' + (mi ? 'mph' : 'km/h') + ' (' + c.cruise.set + ' at ' + c.kmh.toFixed(1) + ' km/h)'); }
+    if (km || mi) { this.cruiseUs = mi; this.o.cruise.learned(mi); this.log.info('car: cruise control counts in ' + (mi ? 'mph' : 'km/h') + ' (' + c.cruise.set + ' at ' + c.kmh.toFixed(1) + ' km/h)'); }
     this.steady = null;
   }
+
+  /* its unit, true for mph: found out on this drive, on an earlier one, or else taken to be the driver's own */
+  cruiseIn(us) { const was = this.o.cruise.known(); return this.cruiseUs !== null ? this.cruiseUs : was !== null ? was : us; }
 
   /* Signals only come when a value changes. A moving car changes its speed all the time, so silence means trouble; a standing one is quiet. */
   speed() { const c = this.car; return c.kmh === null || (c.kmh >= 3 && mono() - this.at.kmh > 2500) ? null : c.kmh; }

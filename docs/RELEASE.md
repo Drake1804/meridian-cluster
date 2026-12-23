@@ -2,9 +2,13 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 ![Meridian with a route](https://raw.githubusercontent.com/Drake1804/meridian-cluster/main/docs/meridian.jpg)
 
-**It has not been in a car yet.** So far it has run on a test bench only, on the Node version the car has.
+It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
-**New in 0.1.2:** with the theme stopped, the app's page no longer says that Maps on cluster is not running when it is. The tank size is no longer a setting: the theme counts from the X5 xDrive40i's 83 liters.
+**New in 0.1.3**
+
+- **The phone's map is no longer stretched.** The theme asks the phone for a map in its own size, and CarPlay offers that only after a restart of the head unit (step 5). Until then the small map is shown as large as it is, and the app's page says what to do.
+- **Units one by one.** Speed, distance, temperature and fuel use each have a setting of their own. The way to a turn follows the one for distance.
+- **Fixed:** the map could go away while the car stood still.
 
 ## Install
 
@@ -13,8 +17,9 @@ The car has to be online. You don't need a GitHub account.
 1. **Stop any other cluster theme**, in its own app, and turn off its start with the car. Meridian stays off the screen as long as another theme is on it.
 2. In the car's settings, set **Instrument cluster > Central display area** to **Map view**.
 3. In the Store, open **Sources > Add source**, type `Drake1804/meridian-cluster` and pick **Releases**.
-4. Install **Meridian**. The Store brings Maps on cluster and the cluster renderer along if they are missing. Restart the head unit when it asks.
-5. Open Meridian once. Its page says what works and what is missing.
+4. Install **Meridian**. The Store brings Maps on cluster and the cluster renderer along if they are missing.
+5. **Restart the head unit once, even if nothing asks for it**: **Settings > Restart head unit** in the Store. Connect the phone after that. Only then does CarPlay offer the map in the size of the theme.
+6. Open Meridian once. Its page says what works and what is missing.
 
 **Stop theme** on that page gives you BMW's gauges back at once, and the Store removes the app.
 

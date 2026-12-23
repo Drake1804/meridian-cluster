@@ -2,7 +2,7 @@
   "id": "meridian_cluster",
   "title": "Meridian",
   "description": "A map-first gauge cluster theme for the X5: the phone's map across the screen, speed and revs on two glass panels, oil and water temperature, the song and the next turn. Needs the cluster renderer and Maps on cluster.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "vendor": "custom",
   "loggingId": "OAMR",
   "iconGlyph": "M",
@@ -183,19 +183,70 @@
       ]
     },
     {
-      "key": "units",
-      "label": "Units",
+      "key": "unit_speed",
+      "label": "Speed in",
       "type": "choice",
       "default": "us",
       "markDefault": true,
       "options": [
         [
           "us",
-          "mph, miles, °F, mpg"
+          "mph"
         ],
         [
           "metric",
-          "km/h, km, °C, l/100 km"
+          "km/h"
+        ]
+      ]
+    },
+    {
+      "key": "unit_distance",
+      "label": "Distance in",
+      "type": "choice",
+      "default": "us",
+      "markDefault": true,
+      "options": [
+        [
+          "us",
+          "Miles"
+        ],
+        [
+          "metric",
+          "Kilometers"
+        ]
+      ]
+    },
+    {
+      "key": "unit_temp",
+      "label": "Temperature in",
+      "type": "choice",
+      "default": "us",
+      "markDefault": true,
+      "options": [
+        [
+          "us",
+          "Fahrenheit"
+        ],
+        [
+          "metric",
+          "Celsius"
+        ]
+      ]
+    },
+    {
+      "key": "unit_fuel",
+      "label": "Fuel use in",
+      "type": "choice",
+      "default": "us",
+      "markDefault": true,
+      "options": [
+        [
+          "us",
+          "mpg"
+        ],
+        [
+          "metric",
+          "l/100 km"
         ]
       ]
     },

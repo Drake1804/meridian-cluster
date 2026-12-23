@@ -16,7 +16,7 @@ const { Render } = require('./render');
 const { Car } = require('./car');
 
 const ROOT = path.join(__dirname, '..'), PROTO = [path.join(ROOT, 'prototype'), path.join(ROOT, '..', 'prototype')].filter((d) => fs.existsSync(d))[0] || path.join(ROOT, 'prototype'), ID = 'meridian_cluster', PORT = Number(process.env.PORT) || 8078;
-const TMP = fs.mkdtempSync(path.join(process.env.BENCH_TMP || os.tmpdir(), 'mb-')), COVERS = path.join(TMP, 'covers'), SOCKET = path.join(TMP, 'r.sock'), MAPFILE = path.join(TMP, 'map.json');
+const TMP = fs.mkdtempSync(path.join(process.env.BENCH_TMP || os.tmpdir(), 'mb-')), COVERS = path.join(TMP, 'covers'), SOCKET = path.join(TMP, 'r.sock'), MAPDIR = path.join(TMP, 'map');
 fs.mkdirSync(COVERS);
 if (Buffer.byteLength(SOCKET) > 103) { console.error('The temporary folder’s path is too long for a socket. Set BENCH_TMP to a shorter one.'); process.exit(2); }
 
@@ -27,7 +27,7 @@ const lines = [], refused = [];
 const say = (l, s) => { lines.push({ l, s, at: Date.now() }); if (lines.length > 800) lines.shift(); tell('log', { l, s }); if (l === 'error' || process.env.VERBOSE) console.log(l + ' ' + s); };
 
 /* ---------- the drawing service ---------- */
-const render = new Render(SOCKET, MAPFILE);
+const render = new Render(SOCKET, MAPDIR, path.join(ROOT, 'dist', ID, 'source', 'cluster-map-layouts.json'));
 let stats = {};
 render.on('op', (m) => tell('op', { m }));
 render.on('reset', () => tell('reset', {}));
@@ -62,7 +62,7 @@ function build() {
 }
 function start() {
   if (app) return;
-  const env = Object.assign({}, process.env, { HUD_CLUSTER_SOCKET: SOCKET, MERIDIAN_COVERS: COVERS, MERIDIAN_MAP_STATUS: MAPFILE, MGU_PANIC_DIR: TMP, REAL_SERVICE: '', BMW_GONE: gone.join(','), NO_SCREENS: noScreens ? '1' : '' });
+  const env = Object.assign({}, process.env, { HUD_CLUSTER_SOCKET: SOCKET, MERIDIAN_COVERS: COVERS, MERIDIAN_MAP_DIR: MAPDIR, MERIDIAN_MAP_PLAN: path.join(MAPDIR, 'inmem-carplay.plan'), MGU_PANIC_DIR: TMP, REAL_SERVICE: '', BMW_GONE: gone.join(','), NO_SCREENS: noScreens ? '1' : '' });
   const p = fork(path.join(__dirname, 'run-app.js'), [path.join(ROOT, 'dist', ID), path.join(TMP, 'data')], { cwd: TMP, env, execPath: process.env.APP_NODE || process.execPath, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], execArgv: process.env.BENCH_GC ? ['--expose-gc'] : [] });
   app = p; appState = 'running'; wasOn = Date.now(); said = {};
   p.on('message', (m) => {
@@ -98,24 +98,25 @@ const json = (res, o) => { res.writeHead(200, { 'content-type': TYPE.json, 'cach
 const body = (req) => new Promise((ok) => { const b = []; req.on('data', (d) => b.push(d)); req.on('end', () => ok(Buffer.concat(b))); });
 const SAVE = [path.join(__dirname, 'shots'), path.join(__dirname, 'covers'), path.join(ROOT, 'apps', ID, 'art')], ICON = path.join(ROOT, 'apps', ID, 'icon.png');
 
-const state = () => ({ app: appState, node, stats, map: render.map, mapShown: render.mapShown(), hosting: render.scene.hosting('map'), refused: refused.slice(-60), truth: car.truth, scene: car.name, still: !!car.frozen, settings, gone, down, tmp: TMP, up: app ? Date.now() - wasOn : 0 });
+const state = () => ({ app: appState, node, stats, map: render.map, hosting: render.scene.hosting('map'), refused: refused.slice(-60), truth: car.truth, scene: car.name, still: !!car.frozen, settings, gone, down, tmp: TMP, up: app ? Date.now() - wasOn : 0 });
 
 const POST = {
   car(o) {                                     // { scene } { event } { hold } { still } { set } { raw: [[interface, field, value], ...] }
     if (o.scene) car.scene(o.scene); if (o.still) car.still(o.still); if (o.event) car.event(o.event); if (o.hold) car.hold(o.hold); if (o.set) car.set(o.set);
     if (o.raw) o.raw.forEach((r) => toApp({ t: 'feed', i: r[0], f: r[1], v: r[2], b: true }));      // as it is, whatever it is: how does the app take nonsense?
   },
-  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...} } { cut: true }
+  cr(o) {                                      // the drawing service: { restart: ms } { quarantine } { hello: {...} } { map: {...}, see maptool.js } { cut: true }
     if (o.map) render.setMap(o.map); if (o.others) render.others = o.others;                 // other apps on the cluster: { name: how many layers }
     if (o.hello) Object.assign(render.hello, o.hello);
     if (o.quarantine !== undefined) { render.quarantine = o.quarantine; if (render.client) render.client.destroy(); }      // as the service: the connection is closed, and the next one hears why
     if (o.restart) render.restart(o.restart);
     if (o.cut && render.client) render.client.destroy();
   },
-  async app(o) {                               // { restart, build, gone: [...], noScreens } { set: { key: value } } { click } { open } { down: iface, on } { crash } { stop } { wipe } { panic: on } { heap: name }
+  async app(o) {                               // { restart, build, gone: [...], noScreens, saved: { the settings an earlier version left behind } } { set: { key: value } } { click } { open } { down: iface, on } { crash } { stop } { wipe } { panic: on } { heap: name }
     if (o.gone) gone = o.gone; if (o.noScreens !== undefined) noScreens = o.noScreens;
     if (o.stop || o.restart || o.build || o.wipe) await stop();
     if (o.wipe) fs.rmSync(path.join(TMP, 'data'), { recursive: true, force: true });
+    if (o.saved) fs.writeFileSync(path.join(TMP, 'data', 'settings.json'), JSON.stringify(o.saved));      // goes with restart: the running app would write over it
     if (o.build && !build()) return;
     if (o.restart || o.build || o.wipe) start();
     if (!app) return;
@@ -149,7 +150,7 @@ http.createServer(async (req, res) => {
     }
     if (p.startsWith('/px/')) { const b = render.pixels.get(Number(p.slice(4))); if (!b) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); return res.end(b); }
     if (p === '/state') return json(res, state());
-    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, mapShown: render.mapShown(), page: said, up: app ? Date.now() - wasOn : 0 });
+    if (p === '/scene') return json(res, { now: Date.now(), scene: render.scene.toJSON(), app: appState, refused: refused.length, stats, load, map: render.map, quiet: Date.now() - render.tool.at, page: said, up: app ? Date.now() - wasOn : 0 });
     if (p === '/page.png') { res.writeHead(200, { 'content-type': TYPE.png, 'cache-control': 'no-store' }); return res.end(Buffer.from(soft || '', 'base64')); }
     if (p === '/real') { render.askReal(); await new Promise((ok) => setTimeout(ok, 300)); return json(res, real); }
     if (p === '/log') return json(res, lines.slice(-(Number(u.searchParams.get('n')) || 200)));

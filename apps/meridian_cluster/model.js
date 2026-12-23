@@ -9,6 +9,7 @@ const { turnOf } = require('./turns');
 const { mono, clamp } = require('./motion');
 
 const MILE = 1.609344;
+const UNITS = ['unit_speed', 'unit_distance', 'unit_temp', 'unit_fuel'];      // the settings, each 'us' or 'metric'
 const BLOCK = 500, FREE = 13;                                // the red part starts at block 13: 6,500
 const TANK = 83;                                             // liters in the X5 xDrive40i. The car sends only how many are left
 const OIL = { min: -10, warm: 79, high: 122, max: 130, end: 138 }, WATER = { min: -10, warm: 72, high: 112, max: 118, end: 124 };
@@ -41,13 +42,15 @@ function light(oil, water) {
 }
 
 class Model {
-  /* o: { feed, media, nav, set(key), offset(): minutes east of UTC or null, map(): { there, showing } } */
+  /* o: { feed, media, nav, set(key), offset(): minutes east of UTC or null, map(): phonemap.js's now() } */
   constructor(o) {
     this.o = o; this.num = null; this.calm = {}; this.blocks = null; this.count = null; this.openTill = 0;
     this.began = mono(); this.phone = null; this.phoneAt = 0; this.turn = null; this.goalAt = null; this.goalOf = null;
   }
 
-  us() { return this.o.set('units') !== 'metric'; }
+  /* the driver's unit for speed, distance, temp or fuel: true mph, miles, °F, mpg; false km/h, km, °C, l/100 km */
+  us(what) { return this.o.set('unit_' + what) !== 'metric'; }
+  metric() { return UNITS.every((k) => this.o.set(k) === 'metric'); }
 
   why() {
     const c = this.o.feed.car, m = this.o.set('modes');
@@ -58,7 +61,7 @@ class Model {
   }
 
   speed() {
-    const kmh = this.o.feed.speed(), us = this.us(); if (kmh === null) return { n: null, fast: false };
+    const kmh = this.o.feed.speed(), us = this.us('speed'); if (kmh === null) return { n: null, fast: false };
     const x = (this.o.set('speed') === 'true' ? kmh : asBmw(kmh)) / (us ? MILE : 1);
     if (this.num === null || Math.abs(x - this.num) > 0.6) this.num = Math.round(x);              // no flicker between two numbers
     const L = this.o.feed.car.limit, max = L ? L.value * (L.us === us ? 1 : us ? 1 / MILE : MILE) + (us ? 5 : 8) : Infinity;
@@ -87,20 +90,20 @@ class Model {
   clock(ms) {                                                // the time of day as the car shows it
     const off = this.o.offset(), d = new Date(ms + (off === null ? 0 : off * 60000)), g = (u, l) => (off === null ? l.call(d) : u.call(d)), D = Date.prototype;
     const h = g(D.getUTCHours, D.getHours), m = g(D.getUTCMinutes, D.getMinutes), day = DAYS[g(D.getUTCDay, D.getDay)], n = g(D.getUTCDate, D.getDate), mon = MONTHS[g(D.getUTCMonth, D.getMonth)];
-    return { time: (this.o.set('clock') === '24h' ? two(h) : h % 12 || 12) + ':' + two(m), date: this.us() ? day + ', ' + mon + ' ' + n : day + ' ' + n + ' ' + mon };
+    return { time: (this.o.set('clock') === '24h' ? two(h) : h % 12 || 12) + ':' + two(m), date: this.metric() ? day + ' ' + n + ' ' + mon : day + ', ' + mon + ' ' + n };
   }
 
   view() {
-    const now = mono(), wall = Date.now(), F = this.o.feed, c = F.car, us = this.us(), on = (k) => this.o.set(k) !== 'off', V = {};
-    const deg = (t) => String(Math.round(us ? t * 1.8 + 32 : t)), far = (km) => { const x = us ? km / MILE : km; return x < 99.95 ? x.toFixed(1) : String(Math.round(x)); };
-    V.us = us;
+    const now = mono(), wall = Date.now(), F = this.o.feed, c = F.car, on = (k) => this.o.set(k) !== 'off', V = {};
+    const us = V.us = { speed: this.us('speed'), distance: this.us('distance'), temp: this.us('temp'), fuel: this.us('fuel') };
+    const deg = (t) => String(Math.round(us.temp ? t * 1.8 + 32 : t)), far = (km) => { const x = us.distance ? km / MILE : km; return x < 99.95 ? x.toFixed(1) : String(Math.round(x)); };
     V.limit = c.limit ? { n: c.limit.value, us: c.limit.us } : null;
 
     // left panel
     const part = c.liters === null ? null : k01(c.liters / TANK), low = part !== null && part < 0.13;
-    V.range = c.rangeKm === null ? null : { num: String(Math.round(us ? c.rangeKm / MILE : c.rangeKm)), fill: part, low };
-    const setUs = F.cruiseUs === null ? us : F.cruiseUs;      // until it is known: the driver's own unit
-    V.cruise = c.cruise ? { num: String(Math.round(setUs === us ? c.cruise.set : us ? c.cruise.set / MILE : c.cruise.set * MILE)), on: c.cruise.on } : null;
+    V.range = c.rangeKm === null ? null : { num: String(Math.round(us.distance ? c.rangeKm / MILE : c.rangeKm)), fill: part, low };
+    const setUs = F.cruiseIn(us.speed);
+    V.cruise = c.cruise ? { num: String(Math.round(setUs === us.speed ? c.cruise.set : us.speed ? c.cruise.set / MILE : c.cruise.set * MILE)), on: c.cruise.on } : null;
 
     // right panel
     const oil = this.quiet('oil', c.oil, 2), water = this.quiet('water', c.water, 2);
@@ -111,12 +114,12 @@ class Model {
     // foot line
     const out = this.quiet('out', c.outside, 1), t = this.clock(wall);
     V.outside = out === null ? null : { num: deg(out), icy: out <= 3 }; V.time = t.time; V.date = t.date;
-    V.trip = [far(F.trip.km), c.average === null ? '' : us ? (235.215 / c.average).toFixed(1) : c.average < 19.95 ? c.average.toFixed(1) : String(Math.round(c.average)), String(Math.floor(F.trip.ms / 60000))];
+    V.trip = [far(F.trip.km), c.average === null ? '' : us.fuel ? (235.215 / c.average).toFixed(1) : c.average < 19.95 ? c.average.toFixed(1) : String(Math.round(c.average)), String(Math.floor(F.trip.ms / 60000))];
     V.message = on('messages') && F.messages.on();
 
     // the phone's map
     const map = this.o.map(), wanted = on('map');
-    V.window = wanted; V.map = wanted && map.showing;
+    V.window = wanted; V.map = wanted && map.showing; V.size = V.map ? map.size : null;
     if (this.phone !== this.o.nav.phone()) { this.phone = this.o.nav.phone(); this.phoneAt = now; }
 
     // song and call
@@ -134,16 +137,16 @@ class Model {
 
   /* The next turn. The phone counts down in steps; between two of them the card goes on filling with the way the car has made. */
   next(m, now, wall, far) {
-    const t = turnOf(m); if (!t) { this.turn = null; return null; }
+    const t = turnOf(m, this.us('distance')); if (!t) { this.turn = null; return null; }
     const id = [t.icon, t.road, t.exit].join('|'), was = this.turn, km = this.o.feed.trip.km;
     if (!was || was.id !== id || was.m !== t.m) this.turn = { id, m: t.m, km };
     const gone = Math.max(0, km - this.turn.km) * 1000, d = t.m === null ? null : Math.max(0, t.m - gone);
     const g = this.o.feed.car.goal; if (g !== this.goalOf) { this.goalOf = g; this.goalAt = g.s === null ? null : wall - (now - g.at) + g.s * 1000; }
     const left = [], way = t.dtd !== null && t.m !== null ? t.dtd + d : g.m;
     if (this.goalAt !== null) { const min = Math.max(1, Math.round((this.goalAt - wall) / 60000)); left.push(min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + two(min % 60)); }
-    if (way !== null && way > 0) left.push(far(way / 1000) + (this.us() ? ' mi' : ' km'));
+    if (way !== null && way > 0) left.push(far(way / 1000) + (this.us('distance') ? ' mi' : ' km'));
     return { icon: t.icon, dist: t.dist, unit: t.unit, exit: t.exit, road: t.road, near: d === null ? 0 : k01(1 - d / (t.long ? 800 : 320)), at: this.goalAt === null ? '' : this.clock(this.goalAt).time, left: left.join(' · ') };
   }
 }
 
-module.exports = { Model, heat, light, allowed, asBmw, mmss, OIL, WATER, FREE, COLORS: { ICE, SILVER, COPPER, AMBER, RED } };
+module.exports = { Model, UNITS, heat, light, allowed, asBmw, mmss, OIL, WATER, FREE, COLORS: { ICE, SILVER, COPPER, AMBER, RED } };

@@ -14,11 +14,16 @@ const { ClusterRender } = require('./cluster_render_client');
 const { Letters } = require('./letters');
 const { Glide, Fade, inOut, mono, clamp } = require('./motion');
 const { COLORS, mmss } = require('./model');
+const { FULL } = require('./phonemap');
 const jpeg = require('./jpeg');
 const S = require('./shaders');
 
 const LEAN = Math.tan(20 * Math.PI / 180);
-const MAP = [144, 0, 1632, 656];
+const MAP = [144, 0].concat(FULL);                           // the map's window, as large as the phone's picture in its full size
+/* where a picture of that size goes: into the window, in its middle, and never pulled up */
+const spot = (size) => { const k = Math.min(1, MAP[2] / size[0], MAP[3] / size[1]), w = Math.round(size[0] * k), h = Math.round(size[1] * k); return [MAP[0] + Math.round((MAP[2] - w) / 2), MAP[1] + Math.round((MAP[3] - h) / 2), w, h]; };
+/* the map's soft sides: [place, darkness at the start, at a point in between, there, and at the end, direction] */
+const sides = (r) => { const w = Math.round(r[2] * 0.104), top = r[1] === 0 ? [0.6, 0.5, 0.3, 0] : [1, 0.5, 0.35, 0]; return [[[r[0], r[1], w, r[3]], [1, 0.45, 0.42, 0], [1, 0, 0]], [[r[0] + r[2] - w, r[1], w, r[3]], [1, 0.45, 0.42, 0], [-1, 0, 1]], [[r[0], r[1] + r[3] - 66, r[2], 66], [0, 0.6, 0.6, 1], [0, 1, 0]], [[r[0], r[1], r[2], 84], top, [0, 1, 0]]]; };
 const GEAR = { x: 1190, y: 660, w: 260, h: 60 };             // BMW's gear and drive mode: never covered
 const MESSAGE = { x: 640, y: 606, w: 540, h: 114 };          // where BMW puts its messages
 const TURN = { x: 1365 + (90 - 404) * LEAN, y: 90, w: 366, h: 150 };       // the card continues the line of the right panel
@@ -43,6 +48,8 @@ function rivalOf(text, me) {
   return Object.keys(n).filter((k) => n[k] >= 4)[0] || '';
 }
 
+const MAPPER = /^(?:layer|scene) \d+ (?:\S+ )?of waze-on-cluster /m;       // the phone's picture in the same list
+
 class Theme {
   /* o: { app, socket, atlas, log } */
   constructor(o) {
@@ -51,7 +58,7 @@ class Theme {
     this.all = []; this.G = {}; this.D = {};
     this.rival = null; this.askedAt = -1e9; this.readyAt = 0;   // rival: the name of another theme on the cluster, null until the service has said
     this.ready = false; this.quarantine = ''; this.missing = ''; this.live = false; this.hostWhy = ''; this.refused = 0;
-    this.hosted = false; this.map = null; this.mapAt = -1e9; this.message = false; this.messageAt = 0; this.hole = false;
+    this.hosted = ''; this.spot = MAP; this.mapper = { at: 0, there: true }; this.map = null; this.mapAt = -1e9; this.message = false; this.messageAt = 0; this.hole = false;
     this.last = { n: null, fast: false, three: false, over: false, rpm: 0, near: 0, fill: -1, dx: 0 }; this.V = null; this.e = new Fade(0); this.open = false;
     const cr = this.cr = new ClusterRender(o.app, o.socket);
     cr.on('ready', () => {
@@ -63,12 +70,15 @@ class Theme {
     cr.on('hosting', (target, ev) => { const live = ev.state === 'live'; if (live !== this.live || ev.reason !== this.hostWhy) this.log.info('theme: map window ' + ev.state + (ev.reason ? ' (' + ev.reason + ')' : '')); this.live = live; this.hostWhy = ev.reason || ''; });
     cr.on('refused', (op, ref, why) => { this.refused++; if (this.refused < 30) this.log.warn('theme: refused ' + op + ' ' + ref + ': ' + why); });
     cr.on('layer', (ref, state, why) => { if (state === 'error') this.log.warn('theme: layer ' + ref + ': ' + why); });
-    cr.on('status', (text) => { const r = rivalOf(text, o.app); if (r !== (this.rival || '')) this.log.info(r ? 'theme: ' + r + ' is on the cluster too' : 'theme: ' + this.rival + ' has left the cluster'); this.rival = r; });
+    cr.on('status', (text) => {
+      this.mapper = { at: mono(), there: MAPPER.test(text) };
+      const r = rivalOf(text, o.app); if (r !== (this.rival || '')) this.log.info(r ? 'theme: ' + r + ' is on the cluster too' : 'theme: ' + this.rival + ' has left the cluster'); this.rival = r;
+    });
     this.make();
   }
-  /* asks the service who else draws: often while another theme is there or the start is fresh, seldom later */
-  ask(now) {
-    if (!this.ready || now - this.askedAt < (this.rival || this.rival === null ? 1500 : now - this.readyAt < 180000 ? 4000 : 15000)) return;
+  /* asks the service who else draws: often while another theme is there, the start is fresh or the map is in doubt, seldom later */
+  ask(now, doubt) {
+    if (!this.ready || now - this.askedAt < (this.rival || this.rival === null ? 1500 : doubt ? 3000 : now - this.readyAt < 180000 ? 4000 : 15000)) return;
     this.askedAt = now; this.cr.status();
   }
   connect() { this.cr.connect(); }
@@ -83,7 +93,7 @@ class Theme {
   dial(name, v) { this.D[name] = { ref: this.cr.value({ target: 'panel', type: v.length === 3 ? 'vec3' : 'float', v }), a: v, b: v, t: 0, ms: 0, linear: false, anim: 0 }; }
 
   effect(group, fs, r, o) {
-    const l = { kind: 'effect', group, on: o.on !== false, vis: false, r: null, u: {}, moves: {} }, P = { target: 'panel', klass: o.klass || 'content', z: o.z || 0, x: r[0], y: r[1], w: r[2], h: r[3], visible: false, blend: 'premultiplied', fs };
+    const l = { kind: 'effect', group, plain: !!o.plain, on: o.on !== false, vis: false, r: null, u: {}, moves: {} }, P = { target: 'panel', klass: o.klass || 'content', z: o.z || 0, x: r[0], y: r[1], w: r[2], h: r[3], visible: false, blend: 'premultiplied', fs };
     if (o.exclusive) P.exclusive = true; if (o.time) P.time = true;
     ['px', 'py', 'sx', 'sy'].forEach((k) => { if (o[k] !== undefined) P[k] = r4(o[k]); });
     l.ref = this.cr.effect(P); l.r = r.slice();
@@ -105,7 +115,7 @@ class Theme {
   }
 
   uniform(l, name, v) { const k = v.map(fine), key = k.join(); if (l.u[name] === key) return; l.u[name] = key; this.cr.uniform(l.ref, name, k); }
-  place(l, x, y, w, h) { const r = [x, y, w === undefined ? l.r[2] : w, h === undefined ? l.r[3] : h]; if (same(r, l.r)) return; l.r = r; this.cr.set(l.ref, { x: r[0], y: r[1], w: r[2], h: r[3] }); if (l.kind === 'effect') this.uniform(l, 'u_r', r); }
+  place(l, x, y, w, h) { const r = [x, y, w === undefined ? l.r[2] : w, h === undefined ? l.r[3] : h]; if (same(r, l.r)) return; l.r = r; this.cr.set(l.ref, { x: r[0], y: r[1], w: r[2], h: r[3] }); if (l.kind === 'effect' && !l.plain) this.uniform(l, 'u_r', r); }
   write(l, line) { if (l.line === line) return; l.line = line; this.cr.setText(l.ref, line); }
   flag(l, on) { on = !!on; if (l.on === on) return; l.on = on; this.see(l); }
   see(l) { const on = this.shown && l.on && (!l.group || l.group.vis); if (on === l.vis) return; l.vis = on; this.cr.set(l.ref, { visible: on }); }
@@ -173,8 +183,7 @@ class Theme {
     // black behind everything, and the map's window with soft sides
     E(G.back, S.BACK, [0, 0, 1920, 720], { klass: 'ambient', exclusive: true, u: { u_hole: [GEAR.x, GEAR.y, GEAR.w, GEAR.h] } });
     E(G.veil, S.VEIL, MAP, { z: 1 });
-    this.shade = [[[144, 0, 170, 656], [1, 0.45, 0.42, 0], [1, 0, 0]], [[1606, 0, 170, 656], [1, 0.45, 0.42, 0], [-1, 0, 1]], [[144, 590, 1632, 66], [0, 0.6, 0.6, 1], [0, 1, 0]], [[144, 0, 1632, 84], [0.6, 0.5, 0.3, 0], [0, 1, 0]]]
-      .map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_g: s[1], u_ax: s[2] } }));
+    this.shade = sides(MAP).map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_g: s[1], u_ax: s[2] } }));
 
     // no map: what plays, large in the middle
     this.quiet = {
@@ -296,16 +305,18 @@ class Theme {
   /* ---------- everything else ---------- */
   apply(V) {
     if (!this.shown) return;
-    const G = this.G, L = this.L, now = mono(), us = V.us, u = (set, a, b) => L.unit(set, us ? a : b);
+    const G = this.G, L = this.L, now = mono(), us = V.us, u = (what, set, a, b) => L.unit(set, us[what] ? a : b);
     this.tick(now);
     if (V.map !== this.map) { if (this.map !== null) this.mapAt = now; this.map = V.map; }
     const moving = now - this.mapAt < 1100, late = moving && !V.map ? 550 : 0;                   // what was there leaves first, then the map comes; and the other way round
-    this.window(V.window);
     this.fade(G.back, 1, 200); this.fade(G.glass, 1, 0); this.fade(G.main, 1, 500);
-    this.fade(G.veil, V.map ? 0 : 1, 825, V.map ? 275 : 0); const veiled = G.veil.goal === 1 && !G.veil.busy; this.shade.forEach((l) => this.flag(l, !veiled));
+    const to = V.map ? spot(V.size) : this.spot, fits = same(to, this.spot);                     // another size: the window changes behind the veil
+    this.fade(G.veil, V.map && fits ? 0 : 1, fits ? 825 : 350, V.map && fits ? 275 : 0); const veiled = G.veil.goal === 1 && !G.veil.busy; this.shade.forEach((l) => this.flag(l, !veiled));
+    if (!fits && veiled) { this.spot = to; sides(to).forEach((s, i) => { this.place(this.shade[i], s[0][0], s[0][1], s[0][2], s[0][3]); this.uniform(this.shade[i], 'u_g', s[1]); }); }
+    this.window(V.window);
 
     // left panel
-    this.write(this.unit, L.put('t27', us ? 'mph' : 'km/h'));
+    this.write(this.unit, L.put('t27', us.speed ? 'mph' : 'km/h'));
     if (V.limit) {
       const three = !V.limit.us && V.limit.n > 99, x = V.limit.us ? 456 : 459; this.uniform(this.sign, 'u_us', [V.limit.us ? 1 : 0]); this.place(this.sign, x - 41, 427);
       const base = V.limit.us ? 495 : 480; this.place(this.limit, x - 60, base - 112); if (base !== this.limitBase) { this.limitBase = base; this.cr.set(this.limit.ref, { py: 468 - base + 112 }); }
@@ -313,7 +324,7 @@ class Theme {
     }
     this.fade(G.sign, V.limit ? 0.95 : 0, 400);
     if (V.range) {
-      const c = V.range.low ? C.amber : null; this.write(this.rangeN, L.put('n33', V.range.num) + u('n33', 'mi', 'km')); this.tint(this.rangeN, c || C.ink);
+      const c = V.range.low ? C.amber : null; this.write(this.rangeN, L.put('n33', V.range.num) + u('distance', 'n33', 'mi', 'km')); this.tint(this.rangeN, c || C.ink);
       this.uniform(this.range, 'u_ci', c || C.soft); this.uniform(this.range, 'u_cn', c || C.dim); this.uniform(this.range, 'u_cf', c || C.ink); this.uniform(this.range, 'u_fill', [V.range.fill === null ? 0 : Math.round(V.range.fill * 332) / 2]);
     }
     this.fade(G.range, V.range ? 1 : 0, 500);
@@ -321,7 +332,7 @@ class Theme {
     this.fade(G.cruise, V.cruise ? 1 : 0, 300);
 
     // right panel
-    if (V.oil) this.write(this.oil.num, L.put('n37', V.oil.num) + u('n37', '°F', '°C')); if (V.water) this.write(this.water.num, L.put('n37', V.water.num) + u('n37', '°F', '°C'));
+    if (V.oil) this.write(this.oil.num, L.put('n37', V.oil.num) + u('temp', 'n37', '°F', '°C')); if (V.water) this.write(this.water.num, L.put('n37', V.water.num) + u('temp', 'n37', '°F', '°C'));
     this.heat(this.oil, V.oil, this.last.over); this.heat(this.water, V.water, false); this.fade(G.oil, V.oil ? 1 : 0, 500); this.fade(G.water, V.water ? 1 : 0, 500);
     const light = of(V.light), e = this.D.engine.b; if (!this.V || light.some((v, i) => Math.abs(v - e[i]) > 0.012)) this.turn('engine', light, this.V ? 1500 : 0);
     const free = this.D.lim.b[0]; if (V.free !== free) this.turn('lim', [V.free], this.V ? 900 * Math.min(2, Math.abs(V.free - free)) : 0, true);
@@ -329,7 +340,7 @@ class Theme {
 
     // foot line
     if (V.outside) {
-      const icy = V.outside.icy, c = icy ? C.ice : null; this.write(this.outsideN, L.put('n33', V.outside.num) + u('n33', '°F', '°C')); this.tint(this.outsideN, c || C.ink);
+      const icy = V.outside.icy, c = icy ? C.ice : null; this.write(this.outsideN, L.put('n33', V.outside.num) + u('temp', 'n33', '°F', '°C')); this.tint(this.outsideN, c || C.ink);
       this.uniform(this.outside, 'u_cell', this.o.atlas.cells[icy ? 'icy' : 'outside']); this.uniform(this.outside, 'u_ci', c || C.soft); this.uniform(this.outside, 'u_cn', c || C.dim); this.uniform(this.outside, 'u_rule', icy ? C.ice.concat(1) : [1, 1, 1, 0.3]);
     }
     this.fade(G.outside, V.outside ? 1 : 0, 500);
@@ -340,7 +351,7 @@ class Theme {
     this.fade(G.foot, foot ? 1 : 0, moving ? 825 : 350, moving && V.map ? 275 : 0); this.fade(G.quiet, quiet ? 1 : 0, moving ? 550 : 350, late);
     this.fade(G.trip, !V.map && !V.message ? 1 : 0, moving ? 550 : 350, late);
     if (V.hint) this.write(this.hint, L.put('a27', V.hint)); this.fade(G.hint, V.hint ? 1 : 0, 550, late);
-    if (G.trip.goal) { const units = ['mi km', '', 'min min']; V.trip.forEach((s, i) => { const x = units[i].split(' '); this.write(this.trip[i], L.put('n33', s || '-') + (i === 1 ? (s ? u('n33', 'mpg', 'l/100 km') : '') : L.unit('n33', us ? x[0] : x[1]))); }); }
+    if (G.trip.goal) { const units = [u('distance', 'n33', 'mi', 'km'), V.trip[1] ? u('fuel', 'n33', 'mpg', 'l/100 km') : '', L.unit('n33', 'min')]; V.trip.forEach((s, i) => this.write(this.trip[i], L.put('n33', s || '-') + units[i])); }
     this.fade(G.card, card ? 1 : 0, 420); this.morph(card ? 1 : 0, false); if (who) this.song(V, foot, quiet);
 
     if (V.turn) this.route(V.turn); this.fade(G.turn, V.turn ? 1 : 0, 350);
@@ -361,10 +372,11 @@ class Theme {
     this.fade(this.G.flake, !cold || this.last.over ? 0 : V.off ? 0.4 : 1, this.last.over ? 180 : 600);
   }
 
-  /* the phone's map under our own layers, in our window. The picture is made in the layout of cluster-map-layouts.json */
+  /* the phone's map under our own layers. It is always asked for in the full size, the layout of cluster-map-layouts.json;
+   * what comes is phonemap.js's business */
   window(on) {
-    if (on === this.hosted) return; this.hosted = on;
-    if (on) this.cr.host('panel', { target: 'map', x: MAP[0], y: MAP[1], w: MAP[2], h: MAP[3], layout: this.o.app + '/wide', shown: true }); else { this.cr.unhost('map'); this.live = false; }
+    const r = this.spot, key = on ? r.join() : ''; if (key === this.hosted) return; this.hosted = key;
+    if (on) this.cr.host('panel', { target: 'map', x: r[0], y: r[1], w: r[2], h: r[3], layout: this.o.app + '/wide', shown: true }); else { this.cr.unhost('map'); this.live = false; }
   }
 
   /* song, station or call, in the places that show it */
@@ -437,4 +449,4 @@ class Theme {
   }
 }
 
-module.exports = { Theme, rivalOf };
+module.exports = { Theme, rivalOf, spot, MAP };

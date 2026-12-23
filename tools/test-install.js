@@ -8,21 +8,29 @@
  * A car refuses the whole app when it asks for one name the car does not have, and a package from a release cannot leave
  * anything out. So the pretend head unit has the names in car-services.json, all of them seen in cars, and what the kit
  * asks for in every app made with it. The installer and the pretend head unit are mgu-store's, always the same version,
- * fetched from GitHub. APP_NODE=<node 8.16.2> in front runs the installer on the car's version. */
+ * fetched from GitHub. So is the part of Maps on cluster that looks through the installed apps for map sizes: the phone
+ * draws its map in ours only if that part finds it. APP_NODE=<node 8.16.2> in front runs the installer on the car's version. */
 const cp = require('child_process'), fs = require('fs'), Module = require('module'), os = require('os'), path = require('path');
 const { pack, unpack, ROOT, ID } = require('./release'), cars = require('./car-services.json');
 
-const STORE = 'https://github.com/robertnisipeanu/mgu-store.git', COMMIT = '5b367ff8b33caca82a00715eb9af537aa19e228d';
+const STORE = ['https://github.com/robertnisipeanu/mgu-store.git', '5b367ff8b33caca82a00715eb9af537aa19e228d'];
+const MAPS = ['https://github.com/robertnisipeanu/idrive-apps.git', 'f2b4eabf3da09078a88ea79749768a125cdb5192'], SIZES = 'native/waze-on-cluster/patch/layouts.js';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'meridian-install-'));
 
 let done = 0;
 function ok(is, what, but) { if (!is) throw new Error('FAIL ' + what + (but === undefined ? '' : '\n     ' + String(but).trim().split('\n').join('\n     '))); done++; console.log('ok   ' + what); }
 
-function fetchStore() {
-  const at = path.join(TMP, 'store'); fs.mkdirSync(at);
-  [['init', '-q'], ['fetch', '-q', '--depth', '1', STORE, COMMIT], ['checkout', '-q', COMMIT, '--', 'deploy', 'tools']].forEach((a) => {
-    const r = cp.spawnSync('git', a, { cwd: at, encoding: 'utf8' }); if (r.error || r.status !== 0) throw new Error('the Store’s installer could not be fetched: ' + (r.error ? r.error.message : r.stderr));
+/* only these paths of a repository, in one version */
+function fetch(name, [url, commit], paths) {
+  const at = path.join(TMP, name); fs.mkdirSync(at);
+  [['init', '-q'], ['remote', 'add', 'origin', url], ['config', 'remote.origin.promisor', 'true'], ['config', 'remote.origin.partialclonefilter', 'blob:none'],
+    ['fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', commit], ['checkout', '-q', commit, '--'].concat(paths)].forEach((a) => {
+    const r = cp.spawnSync('git', a, { cwd: at, encoding: 'utf8' }); if (r.error || r.status !== 0) throw new Error(url + ' could not be fetched: ' + (r.error ? r.error.message : r.stderr));
   });
+  return at;
+}
+function fetchStore() {
+  const at = fetch('store', STORE, ['deploy', 'tools']);
   // the installer copies one library to the car, which is not in the repository: here a file with its name will do
   const guard = path.join(at, 'deploy', 'wipe-guard', 'build', 'target'); fs.mkdirSync(guard, { recursive: true }); fs.writeFileSync(path.join(guard, 'libmgu-wipe-guard.so'), 'not the real one\n');
   return at;
@@ -71,6 +79,14 @@ function services(manifest) {
   return L;
 }
 
+/* what Maps on cluster will offer the phone, from the apps installed on this head unit */
+function sizes(root) {
+  const { Layouts } = require(path.join(fetch('maps', MAPS, [SIZES]), SIZES)), mounts = path.join(TMP, 'mounts'), said = [];
+  fs.writeFileSync(mounts, 'x ' + root.p('var/opt/public') + ' ecryptfs rw 0 0\n'); fs.mkdirSync(root.p('var/opt/waze-on-cluster'), { recursive: true });
+  new Layouts({ paths: { varopt: root.p('var/opt'), mounts, run: path.join(TMP, 'run') }, log: (t) => said.push(t) }).check();
+  try { return fs.readFileSync(root.p('var/opt/waze-on-cluster/layouts'), 'utf8'); } catch (e) { return said.join('\n'); }
+}
+
 function test(file, Unit) {
   const inside = unpack(fs.readFileSync(file)), read = (n) => JSON.parse(inside.get('package/' + n).data.toString('utf8')), version = read('package.json').version;
   const signals = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', ID, 'app.json'), 'utf8')).signals), unseen = signals.filter((s) => !cars[s]);
@@ -83,6 +99,8 @@ function test(file, Unit) {
   let root = unit(), r = install(root);
   ok(r.status === 0 && there(root), 'the Store installs ' + ID + ' ' + version + ' on a car with these services', r.out);
   ok(!/not on this unit/.test(r.out), 'and leaves nothing out', r.out);
+  const { layouts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', ID, 'cluster-map-layouts.json'), 'utf8')), found = sizes(root);
+  ok(layouts.length === 1 && layouts.every((l) => found.split('\n').indexOf(['layout', ID + '/' + l.name, l.w, l.h, l.safe.w, l.safe.h, l.safe.x, l.safe.y].join(' ')) >= 0), 'Maps on cluster finds the size of our map there: ' + layouts.map((l) => l.w + ' x ' + l.h).join(), found);
   r = root.run(['uninstall', ID, '--yes']); ok(r.status === 0 && !there(root), 'and takes it off again', r.out);
 
   root = unit((I) => signals.forEach((s) => { delete I[s]; })); r = install(root);

@@ -1,9 +1,9 @@
 'use strict';
 /* render.js - a stand-in for the car's drawing service on a local socket. It takes the app's messages exactly as the
  * service does (same framing, same order), checks them (scene.js) and hands the accepted ones to the page, which
- * draws them. It also plays the map: whether Maps on cluster is there, and whether the phone's map shows.
+ * draws them. The phone's map comes from maptool.js.
  *
- *   const r = new Render(socketPath, statusFile);
+ *   const r = new Render(socketPath, folder, layoutsFile);     folder: where Maps on cluster's files go
  *   r.on('op', (message) => ...)       accepted, with .now
  *   r.on('reset', () => ...)           a new connection: everything the app had made is gone
  *   r.on('refused', (op, reason) => ...)
@@ -11,28 +11,28 @@
  *                                      gets every message too; r.on('real', (event) => ...) is what it answers */
 const net = require('net');
 const fs = require('fs');
-const path = require('path');
 const EventEmitter = require('events');
 const Scene = require('./scene');
+const { MapTool } = require('./maptool');
 
 const HELLO = { ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', repeat: 1, text: 1, values: 1, curves: 1, cutout: 1, canvas: 1,
   render_state: 1, samplers: 1, host_layers: 1, host_hide: 1, host_layout: 1, host_card: 1, others_fps: 1 };
 
 class Render extends EventEmitter {
-  constructor(socket, statusFile) {
+  constructor(socket, folder, layoutsFile) {
     super();
-    this.socket = socket; this.statusFile = statusFile;
+    this.socket = socket;
     this.scene = new Scene(); this.pixels = new Map(); this.client = null; this.hello = Object.assign({}, HELLO);
     this.quarantine = false; this.told = null; this.uploads = 0; this.others = {}; this.app = '';
-    this.map = { tool: true, picture: false };          // tool: Maps on cluster runs; picture: the phone sends a map
+    this.tool = new MapTool(folder, layoutsFile, () => { const h = this.scene.hosting('map'); return h && h.state === 'live' ? this.scene.hosts.map : null; });
     this.stats = { messages: 0, bytes: 0, ops: {} };
     try { fs.unlinkSync(socket); } catch (e) { /* none */ }
     this.server = net.createServer((s) => this._client(s));
     this.server.listen(socket);
-    this.timer = setInterval(() => this._second(), 1000);
+    this.timer = setInterval(() => this._second(), 1000); this.eye = setInterval(() => this._map(), 50);
   }
 
-  close() { clearInterval(this.timer); this.server.close(); if (this.client) this.client.destroy(); try { fs.unlinkSync(this.socket); } catch (e) { /* gone */ } }
+  close() { clearInterval(this.timer); clearInterval(this.eye); this.server.close(); if (this.client) this.client.destroy(); try { fs.unlinkSync(this.socket); } catch (e) { /* gone */ } }
   /** The service goes away and comes back, as after a crash of it. */
   restart(ms) {
     if (this.client) this.client.destroy();
@@ -96,6 +96,7 @@ class Render extends EventEmitter {
     if (m.op === 'status') {      // the lines of the service's own account that a theme can use, and the layers of other apps: r.others = { name: how many }
       const L = []; this.scene.items.forEach((l, ref) => { if (l.type === 'layer') L.push('layer ' + ref + ' ' + l.kind + ' of ' + this.app + ' on ' + l.target + ', ' + (l.class || 'content') + ' z ' + (l.z || 0) + ': ' + (l.visible ? 'shown' : 'hidden')); });
       Object.keys(this.others).forEach((n) => { for (let i = 0; i < this.others[n]; i++) L.push('layer ' + (900 + i) + ' effect of ' + n + ' on panel, content z ' + i + ': shown'); });
+      if (this.tool.draws()) L.push('layer 899 video of waze-on-cluster on map, content z 0: shown');
       return this.send({ ev: 'status', text: L.join('\n') + '\n' });
     }
     if ((m.op === 'font' || m.op === 'text' || (m.op === 'layer' && m.kind === 'text')) && !this.hello.text) return this._refuse(m, 'unknown op');
@@ -125,7 +126,7 @@ class Render extends EventEmitter {
     this.emit('op', { op: 'pixels', ref, version: a.version, now: Date.now() });
   }
 
-  /* the hosted map: told to the app when it changes, and served by the pretend Maps on cluster */
+  /* the hosted map: told to the app when it changes */
   _hosting() {
     const h = this.scene.hosting('map'), s = h ? h.state + '|' + h.reason : '';
     if (s !== this.told) {
@@ -133,24 +134,17 @@ class Render extends EventEmitter {
       if (h) this.send({ ev: 'hosting', target: 'map', into: this.scene.hosts.map.into, state: h.state, reason: h.reason, by: '' });
       const live = h && h.state === 'live', g = this.scene.hosts.map || {};
       this.send(Object.assign({ ev: 'host', target: 'map', into: live ? g.into : '' }, live ? { shown: g.shown, x: g.x, y: g.y, w: g.w, h: g.h, src_x: 0, src_y: 0, src_w: 1088, src_h: 480, layout: g.layout } : {}));
-      this._status();
     }
   }
-  setMap(o) { Object.assign(this.map, o); this._status(); this.emit('map', this.map); }
-  mapShown() { const h = this.scene.hosting('map'); return !!(h && h.state === 'live' && this.map.tool && this.map.picture && !this.map.bmwRoute); }
-  _status() {
-    if (!this.statusFile) return;
-    if (!this.map.tool) { try { fs.unlinkSync(this.statusFile); } catch (e) { /* none */ } return; }
-    // the lines Maps on cluster writes once a second (its src/main.cpp status_line, src/map_feed.cpp), the ones a theme can use
-    const on = this.mapShown(), s = Object.assign({ ev: 'status', state: !this.map.picture || this.map.bmwRoute ? 'idle' : on ? 'showing' : 'starting', target: on ? 'panel' : '', page: on ? 'map — 30 frames/s (bench)' : 'bench',
-      reason: this.map.picture ? '' : 'waiting for the map', cluster: 1, hud: 0, hud_state: 'off' }, this.map.bmwRoute ? { bmw_route: 1 } : {}, this.map.blocked ? { turn_card_blocked: this.map.blocked } : {}, on ? { hosted: 1 } : {});
-    fs.writeFileSync(this.statusFile + '.tmp', JSON.stringify(s) + '\n'); fs.renameSync(this.statusFile + '.tmp', this.statusFile);
-  }
+  /* what the page needs to draw the phone's map: what Maps on cluster does, and the size of the picture */
+  get map() { return Object.assign({}, this.tool.state, { made: this.tool.made(), shows: this.tool.shows() }); }
+  setMap(o) { this.tool.set(o); this._map(); }
+  _map() { const m = this.map, k = JSON.stringify(m); if (k !== this.mapWas) { this.mapWas = k; this.emit('map', m); } }
   _second() {
     const s = this.stats; this.stats = { messages: 0, bytes: 0, ops: {} };
-    this._status();
+    this.tool.write();
     this.emit('stats', { connected: !!this.client, messages: s.messages, bytes: s.bytes, ops: s.ops, layers: this.scene.count('layer'), shown: this.scene.stack('panel').length, assets: this.scene.count('asset'),
-      fonts: this.scene.count('font'), values: this.scene.count('value'), memory: this.scene.memory(), map: this.mapShown() });
+      fonts: this.scene.count('font'), values: this.scene.count('value'), memory: this.scene.memory(), map: this.tool.shows() });
   }
 }
 

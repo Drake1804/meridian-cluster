@@ -7,7 +7,8 @@
   const panel = new window.Panel($('app'), W, H), under = $('under').getContext('2d'), top = $('top').getContext('2d'), protoCtx = $('proto').getContext('2d');
   const map = new window.PhoneMap($('mapgl')), theme = new window.Theme(), looks = new window.Theme();
   const mapCv = document.createElement('canvas'); mapCv.width = MAP.w; mapCv.height = MAP.h; const mapCtx = mapCv.getContext('2d');
-  const B = window.BENCH = { panel, map, theme, scene: new Scene(), truth: null, mapState: { tool: true, picture: false }, view: 'app', extras: true, showMap: true, refused: [], log: [], stats: {}, settings: null, boot: 99 };
+  const smallCv = document.createElement('canvas'), CUT = [272, 134];      // the phone's smaller picture: less of the map, not a smaller map
+  const B = window.BENCH = { panel, map, theme, scene: new Scene(), truth: null, mapState: { made: [MAP.w, MAP.h], shows: false }, view: 'app', extras: true, showMap: true, refused: [], log: [], stats: {}, settings: null, boot: 99 };
   let over = {};                                       // values the prototype is told that the car does not know (boot, trip)
 
   /* ---------- live line ---------- */
@@ -54,12 +55,13 @@
   B.frame = function (dt) {
     const t = B.truth; if (!t) return;
     const m = B.model(t, dt);
-    const shown = !!(B.scene.hosting('map') && B.scene.hosting('map').state === 'live' && B.mapState.tool && B.mapState.picture && !B.mapState.bmwRoute);
+    const shown = B.mapState.shows && !!(B.scene.hosting('map') && B.scene.hosting('map').state === 'live'), made = B.mapState.made;
     if (t.map && B.showMap) {                          // the phone draws its map; both pictures get the same one
       map.app = t.app; map.look = 'dark'; map.free = t.free; map.follow(t.s, t.v, t.near, t.big, dt, !mapOn); mapOn = true;
       map.render(MAP.w, MAP.h); map.avoid = [[84, 404, 471, 220], [1365, 404, 555, 220]]; if (m.turn) map.avoid.push([1250, 90, 421, 150]);
       mapCtx.setTransform(1, 0, 0, 1, 0, 0); mapCtx.drawImage($('mapgl'), 0, 0); mapCtx.translate(-MAP.x, -MAP.y); map.paint(mapCtx, '"Instrument Sans", "Helvetica Neue", Arial, sans-serif', 1, dt);
-      panel.mapTexture(mapCv);
+      if (made[0] === MAP.w && made[1] === MAP.h) panel.mapTexture(mapCv);
+      else { smallCv.width = made[0]; smallCv.height = made[1]; smallCv.getContext('2d').drawImage(mapCv, -CUT[0], -CUT[1]); panel.mapTexture(smallCv); }
     } else mapOn = false;
     under.clearRect(0, 0, W, H); top.clearRect(0, 0, W, H);
     const n = B.view === 'proto' ? 0 : panel.draw(B.scene, Date.now(), shown && B.showMap && mapOn);
@@ -120,9 +122,11 @@
     group('Drive', ['city', 'cold', 'highway', 'connect', 'light', 'hot'].map((s) => [s, () => B.car({ scene: s })]));
     group('Happens', ['song', 'call', 'warn', 'pause'].map((s) => [s, () => B.car({ event: s })]));
     group('Phone', [['Apple Maps', () => B.car({ set: { app: 'apple' } })], ['Waze', () => B.car({ set: { app: 'waze' } })]]);
+    group('Signs, cruise control and phone count in', [['miles', () => B.car({ set: { us: true } })], ['kilometers', () => B.car({ set: { us: false } })]]);
+    group('Map from the phone', [['full size', () => B.cr({ map: { sizes: 'all' } })], ['small', () => B.cr({ map: { sizes: 'one' } })]]);
     group('Mode', [['Comfort', () => B.car({ set: { mode: 'COMFORT' } })], ['Sport', () => B.car({ set: { mode: 'SPORT_DYNAMIC' } })]]);
     group('View', ['app', 'proto', 'half'].map((s) => [s, () => B.set(s), B.view === s]));
-    if (B.settings) B.settings.schema.forEach((s) => { if (s.options) group(s.key, s.options.map(([v, l]) => [typeof l === 'string' ? l : v, () => { B.app({ set: { [s.key]: v } }); if (s.key === 'units') B.car({ set: { us: v === 'us' } }); }, B.settings.values[s.key] === v])); });
+    if (B.settings) B.settings.schema.forEach((s) => { if (s.options) group(s.key, s.options.map(([v, l]) => [typeof l === 'string' ? l : v, () => { B.app({ set: { [s.key]: v } }); }, B.settings.values[s.key] === v])); });
     group('App', [['Restart', () => B.app({ restart: true })], ['Build and restart', () => B.app({ build: true })], ['Service restarts', () => B.cr({ restart: 3000 })]]);
   }
   setInterval(() => { $('stats').textContent = JSON.stringify(B.report(), null, 1); }, 1000);
