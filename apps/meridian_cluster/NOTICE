@@ -1,6 +1,10 @@
 Meridian: parts made by others
 ==============================
 
+Meridian itself: Copyright (C) 2026 Drake1804, GNU General Public License, version 3 or any later version, without any
+warranty. The license: https://www.gnu.org/licenses/gpl-3.0.html, the source: https://github.com/Drake1804/meridian-cluster
+The parts below are by others and keep their own licenses.
+
 The theme's own files are feed.js, letters.js, main.js (app.js once built), media.js, messages.js, model.js,
 motion.js, shaders.js, theme.js, turns.js and the pictures in art/. The app also carries:
 

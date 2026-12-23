@@ -4,6 +4,12 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.7**
+
+- **The size of the fuel tank is a setting.** It starts at 83 liters, the tank of the X5 xDrive40i. In a car with another tank, the line under the range was wrong until now.
+- **Fixed:** right after the start, the app's page could say for a moment that Maps on cluster is not running.
+- **Meridian has a license now:** GPL-3.0-or-later.
+
 **New in 0.1.6**
 
 - **A new app icon.** It is the same mark, larger and with smooth edges.
@@ -36,8 +42,8 @@ The car has to be online. You don't need a GitHub account.
 
 **Stop theme** on that page gives you BMW's gauges back at once, and the Store removes the app.
 
-The [README](https://github.com/Drake1804/meridian-cluster#readme) explains the page, the settings and what to do when something goes wrong.
+The [README](https://github.com/Drake1804/meridian-cluster#readme) explains the page, the settings and what to do when something goes wrong. For another car than the X5 xDrive40i, read [Another car](https://github.com/Drake1804/meridian-cluster#another-car) first. Problems go to [Issues](https://github.com/Drake1804/meridian-cluster/issues).
 
 ## Source
 
-This repository is the source. The package holds no BMW code: the head unit adds BMW's part itself. Parts made by others are named in the [NOTICE](https://github.com/Drake1804/meridian-cluster/blob/main/apps/meridian_cluster/NOTICE).
+This repository is the source, under GPL-3.0-or-later. The package holds no BMW code: the head unit adds BMW's part itself. Parts made by others are named in the [NOTICE](https://github.com/Drake1804/meridian-cluster/blob/main/apps/meridian_cluster/NOTICE).

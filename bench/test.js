@@ -2,7 +2,9 @@
 /* test.js - takes the app through everything a drive can bring and checks what the driver would read.
  *
  *   node bench/test.js              all of it, about ten minutes, on a bench of its own (port 8079)
- *   node bench/test.js titles stop  only the checks with these words in their names */
+ *   node bench/test.js titles stop  only the checks with these words in their names
+ *
+ * BENCH_PORT=<number> in front: a second bench beside the first, from a copy of this folder, because both build into dist/ */
 const http = require('http');
 const path = require('path');
 const { fork } = require('child_process');
@@ -13,7 +15,7 @@ const spec = require('../apps/meridian_cluster/app.json');
 const { PhoneMap, pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
 const { wayTo } = require('../apps/meridian_cluster/turns');
 
-const PORT = 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const PORT = Number(process.env.BENCH_PORT) || 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
 
 /* ---------- the bench ---------- */
@@ -206,6 +208,12 @@ test('left panel: the longest values have room', async () => {
   await set(METRIC); await car({ set: { us: false } }); await still({ kmh: 201, cruise: 200, limit: 130, eco: 18.9, rangeKm: 1005 }); room(await reads({ speed: '208', cruise: '200', limit: '130', average: '12.4 l/100 km', range: '1005' }, 9000));
 });
 test('a tank that runs low', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'], average: ['24.8 mpg', 'ink'] }); await still({ fuel: 0.14 }); await reads({ range: ['312 mi', 'ink'] }); });
+test('a tank of another size', async () => {
+  await still({ fuel: 0.5 }); await reads({ tank: 51, range: ['312 mi', 'ink'] });                    // 42 of 83 liters
+  await set({ tank_l: 59 }); await reads({ tank: 71 }); await set({ tank_l: 40 }); await reads({ tank: 100 });      // never longer than the line
+  await set({ tank_l: 83 }); await still({ fuel: 0.1 }); await reads({ range: ['312 mi', 'amber'], tank: 10 }); await set({ tank_l: 59 }); await reads({ range: ['312 mi', 'ink'], tank: 14 });      // 8 liters
+  await app({ saved: { tank: '60' }, restart: true }); await reads({ range: ['312 mi', 'amber'], tank: 10 }, 9000);      // the setting up to 0.1.1 is not read
+});
 test('ice on the road', async () => { await still({ out: 2.5 }); await reads({ outside: [/3[67]°F/.test('37°F') ? '37°F' : '36°F', 'ice'] }); await still({ out: -8 }); await reads({ outside: ['18°F', 'ice'] }); await still({ out: 21 }); await reads({ outside: ['70°F', 'ink'] }); });
 
 /* ---------- phone, map, turns ---------- */

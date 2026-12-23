@@ -11,7 +11,7 @@ const { mono, clamp } = require('./motion');
 const MILE = 1.609344;
 const UNITS = ['unit_speed', 'unit_distance', 'unit_temp', 'unit_fuel'];      // the settings, each 'us' or 'metric'
 const BLOCK = 500, FREE = 13;                                // the red part starts at block 13: 6,500
-const TANK = 83;                                             // liters in the X5 xDrive40i. The car sends only how many are left
+const TANK = 83;                                             // liters in the X5 xDrive40i, unless the setting says another size. The car sends only how many are left
 const OIL = { min: -10, warm: 79, high: 122, max: 130, end: 138 }, WATER = { min: -10, warm: 72, high: 112, max: 118, end: 124 };
 const ICE = [143, 208, 255], SILVER = [212, 218, 226], COPPER = [214, 152, 106], AMBER = [255, 172, 38], RED = [255, 70, 56];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -102,7 +102,7 @@ class Model {
     V.limit = c.limit ? { n: c.limit.value, us: c.limit.us } : null;
 
     // left panel
-    const part = c.liters === null ? null : k01(c.liters / TANK), low = part !== null && part < 0.13;
+    const part = c.liters === null ? null : k01(c.liters / (Number(this.o.set('tank_l')) || TANK)), low = part !== null && part < 0.13;
     V.range = c.rangeKm === null ? null : { num: String(Math.round(us.distance ? c.rangeKm / MILE : c.rangeKm)), fill: part, low };
     V.fuel = c.average === null ? null : burn(c.average, us.fuel);
     const setUs = F.cruiseIn(us.speed);
