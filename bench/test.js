@@ -15,6 +15,7 @@ const { FRESH } = require('./maptool');
 const spec = require('../apps/meridian_cluster/app.json');
 const { PhoneMap, pictureOf, FULL } = require('../apps/meridian_cluster/phonemap');
 const { wayTo } = require('../apps/meridian_cluster/turns');
+const { Feed } = require('../apps/meridian_cluster/feed');
 const { backdrop, W: BW, H: BH } = require('../apps/meridian_cluster/backdrop');
 const jpeg = require('../apps/meridian_cluster/jpeg');
 
@@ -299,6 +300,45 @@ test('calls: rings, talks, hangs up', async () => {
   await still({ call: { name: 'Anna Berg', t: 1 } }); await reads({ 'on.card': null, 'foot.title': 'Anna Berg', 'foot.sub': /^0:\d\d$/, 'on.foot.phone': true, 'on.foot.cover': null }, 9000);
   await still({ call: null }); await reads({ 'foot.title': 'Paper Lanterns', 'on.foot.phone': null, 'on.foot.cover': true });
   await still({ call: { name: '', t: -1 }, map: false, phone: false, guided: false, turn: null }); await reads({ 'big.title': 'Phone call', 'big.sub': 'Incoming call', 'on.big.phone': true, 'on.big.cover': null }, 4000); await still({}); await reads(DRIVE);
+});
+
+/* ---------- the car is switched off ---------- */
+const says = (condition) => car({ raw: [[I.cond, 'VehicleCondition', { statusConditionVehicle: condition }]] });
+const PARKED = { theme: true, speed: '0', ready: ['OFF', 'soft'], 'dial.live': 0.4, 'dial.rpm': 0, range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', average: '24.8 mpg', hint: null };
+test('off: the theme stays until the driver has left', async () => {
+  await still({ kmh: 0, rpm: 0 }); await reads({ ready: ['READY', 'green'] }); await still({ kmh: 0, rpm: 0, condition: 12 }); await reads(Object.assign({ map: true }, PARKED)); await still({ kmh: 0, rpm: 0, condition: 5 });
+  await stays('the theme, with OFF', (s) => !fits(s, PARKED).length, 4000); await still({ kmh: 0, rpm: 0, condition: 3 }); await reads(NOTHING, 1500); await stays('BMW’s own gauges', (s) => !s.theme, 1500);
+  await still({ kmh: 0, rpm: 0, condition: 5 }); await stays('BMW’s own gauges, back in the car', (s) => !s.theme, 2000); await still({ kmh: 0, rpm: 650, condition: 8 }); await reads({ theme: true, ready: null }); await still({}); await reads(DRIVE);
+});
+test('off: music goes on, and the engine starts again', async () => {
+  const M = { kmh: 0, rpm: 0, map: false, phone: false, guided: false, turn: null }; await still(M); await reads({ 'big.title': 'Paper Lanterns', 'on.back': true, ready: 'READY' }, 8000);
+  await still(Object.assign({ condition: 5 }, M)); await reads(Object.assign({ 'big.title': 'Paper Lanterns', 'on.back': true }, PARKED)); await still(Object.assign({}, M, { rpm: 650 })); await reads({ ready: null, 'dial.live': 1, 'big.title': 'Paper Lanterns' });
+});
+test('off: its units fall asleep one after the other', async () => {
+  const asleep = [[I.v2, 'statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 }], [I.cds, 'statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 65535 }], [I.cds, 'statusEngineTemperature', { temperatureEngineDrive: 255, temperatureEngineOilDrive: 255 }], [I.env, 'ExteriorTemperature', { temperatureExterior: 255 }],
+    [I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: 255, range: 4095 }], [I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: 4095 }]];
+  await still({ kmh: 0, rpm: 0 }); await reads({ ready: 'READY' }); await car({ raw: asleep }); await wait(1200); await says('FAHRBEREITSCHAFT_BEENDEN'); await reads(PARKED, 1500); await says('WOHNEN'); await stays('every number', (s) => !fits(s, PARKED).length, 4000);      // the word that it is off comes last
+  await says(15); await stays('the theme, without a word from the car', (s) => !fits(s, PARKED).length, 1500); await says('PARKEN_BN_IO'); await reads(NOTHING, 1500); await says(15); await stays('BMW’s own gauges', (s) => !s.theme, 2000);
+  await still({}); await reads(DRIVE);
+  const L = [I.v2, I.cds, I.env, I.kombi, I.cond]; await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); for (const i of L) await app({ down: i, on: true }); await stays('every number, all services gone', (s) => !fits(s, PARKED).length, 4000);
+  for (const i of L) await app({ down: i, on: false }); await still({}); await reads(DRIVE, 9000);
+});
+test('off: the speed is gone and the car is not off', async () => { await still({ kmh: 0, rpm: 650 }); await reads({ speed: '0' }); await car({ raw: [[I.v2, 'statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 }]] }); await reads(NOTHING, 4000); await still({}); await reads(DRIVE); });
+test('off: the cluster goes dark', async () => {
+  await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await cr({ screen: false }); await reads(NOTHING, 1500); await cr({ screen: true }); await stays('BMW’s own gauges', (s) => !s.theme, 2000); await still({}); await reads(DRIVE);
+  await cr({ screen: false }); await stays('the theme, on the road', (s) => s.theme, 1500); await cr({ screen: true });
+});
+test('off: it only stays, it does not come', async () => {
+  await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await cr({ cut: true }); await until('nothing', (s) => !s.theme, 3000); await wait(3000); await stays('BMW’s own gauges', (s) => !s.theme, 2500);
+  await app({ restart: true }); await wait(2500); await stays('BMW’s own gauges', (s) => !s.theme, 2500); await still({}); await reads(DRIVE, 9000);
+}, { lines: /lost the cluster renderer/ });
+test('off: it rolls, or drives without a word that it is on', async () => {
+  await still({ kmh: 0, rpm: 0, condition: 5 }); await reads(PARKED); await still({ kmh: 12, rpm: 0, condition: 5 }); await reads(NOTHING, 1500); await says(15); await reads({ theme: true, speed: '9', ready: null }, 3000); await still({}); await reads(DRIVE);
+});
+test('off: a car that never says that it was left', async () => {
+  const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }), on = (what, is) => { if (f.resting() !== is) throw new Error(what + ': ' + (is ? 'should stay' : 'should have left')); };
+  f.put('kmh', 0); f.state(10); on('on', false); f.state(12); on('just off', true); f.state(5); f.off.at -= 1700000; f.off.wall -= 1700000; on('28 minutes', true); f.state(null); on('no word', true);
+  f.off.at -= 200000; on('half an hour', false); f.off.at += 200000; f.off.wall -= 40000000; on('the head unit slept', false); if (!f.isOff()) throw new Error('it is still off'); f.state(8); if (f.isOff() || f.off) throw new Error('it is on');
 });
 
 /* ---------- what can go wrong ---------- */

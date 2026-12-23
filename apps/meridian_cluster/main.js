@@ -3,9 +3,10 @@
  * reads the car (feed.js), the phone's song, calls and turns (media.js, nav.js), decides what to show (model.js) and
  * hands that to the theme (theme.js), ten times a second; speed and revs go straight through.
  *
- * It never writes to the car. The theme leaves, and BMW's own gauges are back, when the car is switched off, when the
- * speed stops coming, when the drawing service is gone, on "Stop theme" and on the Store's "Stop all". It also leaves
- * the screen to another theme: two at once would cover each other. */
+ * It never writes to the car. Switched off, the theme stays until the driver has left it or the cluster goes dark. It
+ * leaves, and BMW's own gauges are back, when the car says that nobody is in it, when the speed stops coming, when the
+ * drawing service is gone, on "Stop theme" and on the Store's "Stop all". It also leaves the screen to another theme:
+ * two at once would cover each other. */
 const fs = require('fs');
 const path = require('path');
 const mgu = require('./kit/mgu');
@@ -56,7 +57,7 @@ function engine(c) {
     safe('tick', () => {
       feed.tick(); media.tick(); map.read(now); theme.ask(now, map.quiet(now));
       const no = theme.quarantine ? 'the cluster renderer has paused it' : !theme.ready ? 'no cluster renderer' : theme.missing ? 'the cluster renderer is too old' : theme.rival ? theme.rival + ' is on the cluster'
-        : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why();
+        : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why(theme.shown && !theme.dark);
       if (no !== why) { why = no; log.info(no ? 'theme: hidden, ' + no : 'theme: shown'); }
       const first = !no && !theme.shown; theme.show(!no); if (no) return;
       theme.speed(model.speed());
@@ -91,7 +92,7 @@ function engine(c) {
     const m = map.now(), us = model.us('speed'), v = feed.speed(), k = us ? 1.609344 : 1, unit = us ? ' mph' : ' km/h', r = feed.report(), rpm = feed.rpm(), next = turns ? turns.view('route').show : null;
     const renderer = !theme ? (fs.existsSync(SOCKET) ? ['found', 1] : ['missing: install Maps on cluster from the Store', 2]) : theme.quarantine ? ['paused until the car is started again: ' + theme.quarantine, 2] : theme.missing ? ['too old: update it in the Store', 2] : theme.ready ? ['connected', 0] : fs.existsSync(SOCKET) ? ['connecting', 1] : ['missing: install Maps on cluster from the Store', 2];
     const picture = set('map') === 'off' ? ['off in the settings', 1] : !m.there ? ['Maps on cluster is not running', 2] : m.showing ? map.words() : m.blocked ? ['set Instrument cluster > Central display area to Map view', 2] : m.bmw ? ['BMW\'s own navigation is guiding', 1] : why ? ['comes with the theme', 1] : phone === false ? ['waiting for your phone', 1] : phone === null ? ['no word from CarPlay yet', 1] : ['phone connected, no map yet: start a route once', 1];
-    return [['Theme', held ? ['stopped by "Stop all"', 1] : !theme ? ['stopped', 1] : theme.rival ? [named(theme.rival) + ' is on the cluster: stop it in its own app', 2] : why ? ['BMW\'s gauges are showing: ' + why, 1] : ['on the cluster', 0]], ['Cluster renderer', renderer], ['Phone map', picture],
+    return [['Theme', held ? ['stopped by "Stop all"', 1] : !theme ? ['stopped', 1] : theme.rival ? [named(theme.rival) + ' is on the cluster: stop it in its own app', 2] : why ? ['BMW\'s gauges are showing: ' + why, 1] : [feed.resting() ? 'on the cluster until you leave the car' : 'on the cluster', 0]], ['Cluster renderer', renderer], ['Phone map', picture],
       ['Speed, revs', [(v === null ? '-' : (v / k).toFixed(1) + unit + ' true, ' + model.speed().n + ' shown') + '     ' + (rpm === null ? '-' : Math.round(rpm) + ' rpm'), v === null ? 2 : 0]],
       ['From the car', [r.got.length + ' of ' + (r.got.length + r.not.length) + ' kinds of values', r.got.length ? 0 : 2]], ['Not seen yet', [r.not.join(', ') || 'nothing is missing', r.not.length ? 1 : 0]],
       ['Song, turn, call', [[media.song ? 'song' + (media.found ? ' with cover' : '') : 'no song', next ? 'turn' + (next.kind === 'turn' ? '' : ' (' + next.kind + ')') : 'no turn', media.callState ? 'call: ' + media.callState : 'no call'].join(', '), 0]]];

@@ -40,6 +40,9 @@ class Render extends EventEmitter {
     setTimeout(() => { this.server = net.createServer((s) => this._client(s)); this.server.listen(this.socket); }, ms || 3000);
   }
 
+  /** The cluster itself goes dark or comes back, as when the car is left and unlocked again. */
+  screen(on) { this.send({ ev: 'target', target: 'panel', state: on ? 'shown' : 'unavailable', holder: '', reason: on ? '' : 'display service not available', retry_in_ms: 0, rendering: 'none', guide_disabled: 0, disabled: 0 }); }
+
   _client(s) {
     if (this.client) this.client.destroy();
     this.client = s; this._reset(); const twin = this.real ? this._twin() : null;

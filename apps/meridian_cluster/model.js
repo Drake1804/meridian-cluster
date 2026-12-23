@@ -1,7 +1,7 @@
 'use strict';
 /* model.js - from what the car and the phone say to what the theme shows. Decisions only: nothing is drawn here.
  *
- *   model.why()     '' while the theme may show, or the reason why BMW's own gauges are there
+ *   model.why(on)   '' while the theme may show, or the reason why BMW's own gauges are there. on: it is there now
  *   model.speed()   { n, fast }, asked with every new speed
  *   model.revs()    { rpm, over }, asked with every new rev value
  *   model.view()    everything else, about ten times a second */
@@ -54,10 +54,12 @@ class Model {
   us(what) { return this.o.set('unit_' + what) !== 'metric'; }
   metric() { return UNITS.every((k) => this.o.set(k) === 'metric'); }
 
-  why() {
-    const c = this.o.feed.car, m = this.o.set('modes');
-    if (this.o.feed.speed() === null) return 'no speed from the car';
-    if (c.condition !== null && [7, 8, 10].indexOf(c.condition) < 0) return 'the car is off';
+  /* Switched off, the theme stays until the driver has left. But it only stays, it does not come: the cluster may go dark at
+   * any moment, and the drawing service takes layers that come just before that for the reason. */
+  why(on) {
+    const F = this.o.feed, c = F.car, m = this.o.set('modes');
+    if (F.isOff()) return on && F.resting() ? '' : 'the car is off';
+    if (F.speed() === null) return 'no speed from the car';
     if (m === 'sport' && c.sport !== true) return 'only in Sport'; if (m === 'calm' && c.sport === true) return 'not in Sport';
     return '';
   }
@@ -112,7 +114,7 @@ class Model {
     const oil = this.quiet('oil', c.oil, 2), water = this.quiet('water', c.water, 2);
     V.oil = oil === null ? null : Object.assign({ num: deg(oil) }, heat(oil, OIL)); V.water = water === null ? null : Object.assign({ num: deg(water) }, heat(water, WATER));
     V.free = this.free(); V.light = light(oil, water);
-    const rpm = F.rpm(); V.off = rpm === null || rpm < 400; V.ready = V.off && rpm !== null && c.condition === 10;
+    const rpm = F.rpm(), rest = F.resting(); V.off = rpm === null || rpm < 400; V.word = rest ? 'OFF' : V.off && rpm !== null && c.condition === 10 ? 'READY' : '';
 
     // foot line
     const out = this.quiet('out', c.outside, 1), t = this.clock(wall);
@@ -134,7 +136,7 @@ class Model {
 
     V.turn = on('turns') ? this.next(this.o.nav.next(), now, wall, far) : null;
     // what to say while the map is not there
-    V.hint = !wanted || V.map || !map.there ? '' : this.phone !== true ? (now - this.began < 60000 ? 'Waiting for your phone' : '') : now - this.phoneAt > 20000 && !map.bmw && !V.turn ? 'Start a route on your phone' : '';
+    V.hint = !wanted || rest || V.map || !map.there ? '' : this.phone !== true ? (now - this.began < 60000 ? 'Waiting for your phone' : '') : now - this.phoneAt > 20000 && !map.bmw && !V.turn ? 'Start a route on your phone' : '';
     return V;
   }
 

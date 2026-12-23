@@ -157,6 +157,7 @@ node tools/publish.js --dry-run
 - BMW's warnings come first: the foot line opens for them.
 - A value that does not come leaves its place empty. Nothing is guessed.
 - The phone's map is never stretched. A small picture gets a small window.
+- Switched off, Meridian only stays on the cluster, it never comes onto it. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.
 - No speed, no renderer, too many errors or another theme on the screen: Meridian leaves, and BMW's gauges are back.
 - Nothing leaves the car.
 

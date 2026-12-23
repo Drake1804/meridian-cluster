@@ -4,6 +4,8 @@
  * A value the car does not send, or stops sending, is null here, and its place on the screen stays empty. The first value
  * of every signal goes to the app's log as it came, so that a drive shows what this car really has.
  *
+ * Switched off, the car's units go to sleep one after the other. As long as somebody sits in it, the last values stay.
+ *
  *   const feed = new Feed({ signals, log, onSpeed, onRpm });
  *   feed.start(); feed.tick(); feed.car.oil ... feed.speed(), feed.rpm() */
 const { mono } = require('./motion');
@@ -18,6 +20,9 @@ const NONE = 4093;                                           // range and averag
 const scaled = (v, factor, none) => { const n = num(v); return n === null || n < 0 || n >= none ? null : n * factor; };
 
 const CONDITION = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5, PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
+const ON = [7, 8, 10];                                       // the ignition is on, the engine starts, ready to drive
+const INSIDE = [12, 5];                                      // being switched off, and off with somebody in the car. 1 to 3: nobody is in it
+const STAY = 1800000;                                        // half an hour: the car calls itself left after some minutes. This is for one that never says so
 const STAGE = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
 
 const read = {
@@ -82,6 +87,8 @@ class Feed {
     this.messages = new Messages();
     this.steady = null; this.cruiseUs = null;                // cruise control's own unit, found out by comparing it with the speed
     this.modeSeen = null; this.modeAt = 0; this.ticked = 0;
+    this.gone = {};                                          // since when a value has not come any more that is still in car
+    this.off = null; this.vague = false;                     // off: since when the car is switched off with somebody in it. vague: its last word about that was no word
   }
 
   start() {
@@ -100,18 +107,18 @@ class Feed {
     watch('speed', V2, '1', { statusCarSpeed2: (v) => {
       const n = read.kmh(v), t = now();
       if (n !== null && c.kmh !== null && this.at.kmh) this.trip.km += c.kmh * Math.min(1500, t - this.at.kmh) / 3600000;
-      c.kmh = n; this.at.kmh = t; if (this.o.onSpeed) this.o.onSpeed(n);
-    } }, () => { c.kmh = null; });
+      this.put('kmh', n); this.at.kmh = t; if (this.o.onSpeed) this.o.onSpeed(n);
+    } }, () => this.put('kmh', null));
     watch('engine', CDS, '1', {
       statusEngineSpeed2: (v) => { c.rpm = read.rpm(v); this.at.rpm = now(); if (this.o.onRpm) this.o.onRpm(c.rpm); },
-      statusEngineTemperature: (v) => { c.oil = read.oil(v); c.water = read.water(v); }
-    }, () => { c.rpm = c.oil = c.water = null; if (this.o.onRpm) this.o.onRpm(null); });
-    watch('condition', 'de.bmw.infrastructure.VehicleCondition', '1', { VehicleCondition: (v) => { c.condition = read.condition(v); } }, () => { c.condition = null; });
-    watch('outside', 'de.bmw.infrastructure.EnvironmentalInformation', '1', { ExteriorTemperature: (v) => { c.outside = read.outside(v); } }, () => { c.outside = null; });
+      statusEngineTemperature: (v) => { this.put('oil', read.oil(v)); this.put('water', read.water(v)); }
+    }, () => { c.rpm = null; this.put('oil', null); this.put('water', null); if (this.o.onRpm) this.o.onRpm(null); });
+    watch('condition', 'de.bmw.infrastructure.VehicleCondition', '1', { VehicleCondition: (v) => { this.few('state', get(v, 'statusConditionVehicle')); this.state(read.condition(v)); } }, () => this.state(null));
+    watch('outside', 'de.bmw.infrastructure.EnvironmentalInformation', '1', { ExteriorTemperature: (v) => this.put('outside', read.outside(v)) }, () => this.put('outside', null));
     watch('fuel', KOMBI, '1', {
-      statusRangeTankStatus: (v) => { c.liters = read.liters(v); c.rangeKm = read.rangeKm(v); },
-      statusBordcomputerAverage: (v) => { c.average = read.average(v); }
-    }, () => { c.liters = c.rangeKm = c.average = null; }, { pollMs: 10000 });
+      statusRangeTankStatus: (v) => { this.put('liters', read.liters(v)); this.put('rangeKm', read.rangeKm(v)); },
+      statusBordcomputerAverage: (v) => this.put('average', read.average(v))
+    }, () => ['liters', 'rangeKm', 'average'].forEach((k) => this.put(k, null)), { pollMs: 10000 });
     watch('gear', 'de.bmw.infrastructure.VehicleInformation', '1', { statusGearboxDrive: (v) => { c.stage = read.stage(v); } }, () => { c.stage = null; });
     watch('mode', 'de.bmw.infotainment.drivingexcitement.FES', '1', { statusFESVehicleDynamicSwitchHMI: (v) => {
       const m = read.mode(v); this.few('mode', get(v, 'actualValueModeDrivingExperience'));
@@ -135,6 +142,23 @@ class Feed {
   }
 
   stop() { this.stopped = true; this.subs.forEach((s) => { try { if (s.res && s.res.shutdown) s.res.shutdown(); } catch (e) { /* gone */ } }); this.subs = []; }
+
+  /* A value has come, or null for one that stops. While the car stands still it is kept for a moment, and as long as somebody
+   * sits in the switched off car: tick() lets it go. */
+  put(k, v) {
+    const c = this.car;
+    if (v !== null || c[k] === null) { c[k] = v; delete this.gone[k]; } else if (!this.gone[k]) this.gone[k] = mono();
+  }
+
+  /* the car's own state. Once it is off, "no value" does not mean that it is on again */
+  state(n) {
+    const c = this.car; this.vague = n === null; if (n === null && this.isOff()) return;
+    c.condition = n; if (INSIDE.indexOf(n) < 0) this.off = null; else if (!this.off) this.off = { at: mono(), wall: Date.now() };
+  }
+  isOff() { const n = this.car.condition; return n !== null && ON.indexOf(n) < 0; }
+  still() { const v = this.car.kmh; return v !== null && v < 3; }
+  /* switched off, standing, and somebody still in it. By two clocks: one of them does not count the hours the head unit sleeps */
+  resting() { const o = this.off; return o !== null && this.still() && mono() - o.at < STAY && Math.abs(Date.now() - o.wall) < STAY; }
 
   /* for the app's page: what has come from the car since the app runs, and what has not */
   report() {
@@ -163,6 +187,9 @@ class Feed {
       const on = !!s.res.available;
       if (on !== s.was) { s.was = on; if (!on) { this.log.info('car: ' + s.key + ' stopped'); s.clear(); } }
     });
+    const keep = this.still(), rest = this.resting();
+    Object.keys(this.gone).forEach((k) => { if (!keep || (!rest && now - this.gone[k] > 2500)) { c[k] = null; delete this.gone[k]; } });      // the word that the car is off may come a little after
+    if (this.vague && this.isOff() && this.speed() >= 3) { c.condition = null; this.off = null; }     // it drives, so it cannot be off
     if (this.modeSeen !== null && now - this.modeAt > 1200) c.sport = this.modeSeen === 'sport';      // the switch runs through other modes on its way
     if (c.limit && now > this.limitTill) c.limit = null;                                         // an old sign may belong to another road
     // the trip: since the car was started, and again after it stood switched off for a quarter of an hour

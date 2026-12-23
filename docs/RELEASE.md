@@ -4,6 +4,10 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.9**
+
+- **Meridian stays when you switch the car off.** Until now BMW's gauges came back at once. Now the map, the music and all numbers stay, with OFF in the rev counter, until you have left the car or the cluster goes dark. When the car counts as left is up to BMW: when you lock it, after some minutes, or as soon as a front door opens, if "Turn off vehicle after opening door" is on in the car's settings.
+
 **New in 0.1.8**
 
 - **The song's cover fills the background** while there is no map: blurred, dimmed, and fading out like the map. From one song to the next the covers blend. A song or station without a cover keeps the black background, and so does a call.

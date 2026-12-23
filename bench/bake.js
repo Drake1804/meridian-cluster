@@ -89,7 +89,7 @@
   font('N', 150, 112); font('T1', 66, 49); font('T2', 42, 31); font('T3', 46, 34); font('T4', 36, 26);
   size('speed', 'N', PUA, D, 500, 130, true, { cell: true });
   size('n44', 'N', PUA + 0x100, D.concat(ch('.,')), 500, 44, true, { kern: true });
-  size('n37', 'N', PUA + 0x200, D.concat(ch('-READY')), 500, 37, true, { kern: true });
+  size('n37', 'N', PUA + 0x200, D.concat(ch('-READYOF')), 500, 37, true, { kern: true });
   size('n33', 'N', PUA + 0x300, D.concat(ch('-.:,')), 500, 33, true, { kern: true });
   size('n27', 'N', PUA + 0x400, D.concat(ch(':')), 500, 27, true, { kern: true });
   size('n25', 'N', PUA + 0x500, D.concat(ch(':-')), 500, 25, true, { kern: true });
