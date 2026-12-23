@@ -249,18 +249,17 @@
     if (m.zones) this.zones(ctx);
   };
 
-  /* the map runs out softly at its sides, under the hood and into the foot line */
+  /* the map runs out softly on every side: at the left and right, into the foot line, and at the top along the hood's curve */
+  let soft = null;
   Theme.prototype.shade = function (ctx) {
-    const M = window.MAP_RECT, w = 170;
+    const M = window.MAP_RECT;
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, M.x + 1, H); ctx.fillRect(M.x + M.w - 1, 0, W, H); ctx.fillRect(0, M.h - 1, W, H);
-    let f = ctx.createLinearGradient(M.x, 0, M.x + w, 0);
-    f.addColorStop(0, 'rgba(0,0,0,1)'); f.addColorStop(0.45, 'rgba(0,0,0,.42)'); f.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = f; ctx.fillRect(M.x, 0, w, M.h);
-    f = ctx.createLinearGradient(M.x + M.w, 0, M.x + M.w - w, 0);
-    f.addColorStop(0, 'rgba(0,0,0,1)'); f.addColorStop(0.45, 'rgba(0,0,0,.42)'); f.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = f; ctx.fillRect(M.x + M.w - w, 0, w, M.h);
-    f = ctx.createLinearGradient(0, 590, 0, M.h);
-    f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(0.6, 'rgba(0,0,0,.6)'); f.addColorStop(1, 'rgba(0,0,0,1)'); ctx.fillStyle = f; ctx.fillRect(0, 590, W, M.h - 590);
-    f = ctx.createLinearGradient(0, 0, 0, 84);
-    f.addColorStop(0, 'rgba(0,0,0,.6)'); f.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = f; ctx.fillRect(0, 0, W, 84);
+    if (!soft) {                                       // made once, for every point of the map
+      soft = document.createElement('canvas'); soft.width = M.w; soft.height = M.h; const c = soft.getContext('2d'), im = c.createImageData(M.w, M.h), s = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+      for (let y = 0.5, i = 3; y < M.h; y++) for (let x = 0.5; x < M.w; x++, i += 4) { const u = Math.abs(x / M.w * 2 - 1); im.data[i] = 255 * (1 - s(x / 190) * s((M.w - x) / 190) * s((M.h - y) / 96) * s((y + 36 - 148 * u * u * u) / 124)); }
+      c.putImageData(im, 0, 0);
+    }
+    ctx.drawImage(soft, M.x, 0);
   };
 
   /* the panels stand on glossy black: a short reflection of the edge and of the bottom line */

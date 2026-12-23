@@ -22,8 +22,14 @@ const LEAN = Math.tan(20 * Math.PI / 180);
 const MAP = [144, 0].concat(FULL);                           // the map's window, as large as the phone's picture in its full size
 /* where a picture of that size goes: into the window, in its middle, and never pulled up */
 const spot = (size) => { const k = Math.min(1, MAP[2] / size[0], MAP[3] / size[1]), w = Math.round(size[0] * k), h = Math.round(size[1] * k); return [MAP[0] + Math.round((MAP[2] - w) / 2), MAP[1] + Math.round((MAP[3] - h) / 2), w, h]; };
-/* the map's soft sides: [place, darkness at the start, at a point in between, there, and at the end, direction] */
-const sides = (r) => { const w = Math.round(r[2] * 0.104), top = r[1] === 0 ? [0.6, 0.5, 0.3, 0] : [1, 0.5, 0.35, 0]; return [[[r[0], r[1], w, r[3]], [1, 0.45, 0.42, 0], [1, 0, 0]], [[r[0] + r[2] - w, r[1], w, r[3]], [1, 0.45, 0.42, 0], [-1, 0, 1]], [[r[0], r[1] + r[3] - 66, r[2], 66], [0, 0.6, 0.6, 1], [0, 1, 0]], [[r[0], r[1], r[2], 84], top, [0, 1, 0]]]; };
+/* the map's soft sides: [place, the way in]. At the top the large window follows the cluster's frame, which hangs 112 px into
+ * its corners (x 144 and 1776) and ever less towards the middle. There the fade begins 36 px behind the frame, so the map
+ * meets it dark, but not black. A smaller window stands free, with black on all four sides */
+const sides = (r) => {
+  const kx = r[2] / MAP[2], ky = r[3] / MAP[3], w = Math.round(190 * kx), b = Math.round(96 * ky), t = Math.round(124 * ky);
+  const behind = r[1] ? 0 : 36, hang = Math.max(0, Math.round(112 * kx * kx * kx) - r[1]), h = t + hang;
+  return [[[r[0], r[1], w, r[3]], [1, 0, 0, 0]], [[r[0] + r[2] - w, r[1], w, r[3]], [-1, 0, 1, 0]], [[r[0], r[1] + r[3] - b, r[2], b], [0, -1, 1, 0]], [[r[0], r[1], r[2], h], [0, h / t, behind / t, (behind + hang) / t]]];
+};
 const GEAR = { x: 1190, y: 660, w: 260, h: 60 };             // BMW's gear and drive mode: never covered
 const MESSAGE = { x: 640, y: 606, w: 540, h: 114 };          // where BMW puts its messages
 const TURN = { x: 1365 + (90 - 404) * LEAN, y: 90, w: 366, h: 150 };       // the card continues the line of the right panel
@@ -183,7 +189,7 @@ class Theme {
     // black behind everything, and the map's window with soft sides
     E(G.back, S.BACK, [0, 0, 1920, 720], { klass: 'ambient', exclusive: true, u: { u_hole: [GEAR.x, GEAR.y, GEAR.w, GEAR.h] } });
     E(G.veil, S.VEIL, MAP, { z: 1 });
-    this.shade = sides(MAP).map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_g: s[1], u_ax: s[2] } }));
+    this.shade = sides(MAP).map((s) => E(null, S.SHADE, s[0], { z: 2, plain: true, on: false, u: { u_ax: s[1] } }));
 
     // no map: what plays, large in the middle
     this.quiet = {
@@ -314,7 +320,7 @@ class Theme {
     this.fade(G.back, 1, 200); this.fade(G.glass, 1, 0); this.fade(G.main, 1, 500);
     const to = V.map ? spot(V.size) : this.spot, fits = same(to, this.spot);                     // another size: the window changes behind the veil
     this.fade(G.veil, V.map && fits ? 0 : 1, fits ? 825 : 350, V.map && fits ? 275 : 0); const veiled = G.veil.goal === 1 && !G.veil.busy; this.shade.forEach((l) => this.flag(l, !veiled));
-    if (!fits && veiled) { this.spot = to; sides(to).forEach((s, i) => { this.place(this.shade[i], s[0][0], s[0][1], s[0][2], s[0][3]); this.uniform(this.shade[i], 'u_g', s[1]); }); }
+    if (!fits && veiled) { this.spot = to; sides(to).forEach((s, i) => { this.place(this.shade[i], s[0][0], s[0][1], s[0][2], s[0][3]); this.uniform(this.shade[i], 'u_ax', s[1]); }); }
     this.window(V.window);
 
     // left panel

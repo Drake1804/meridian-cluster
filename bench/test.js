@@ -135,6 +135,16 @@ test('map: small at first, in full size later', async () => {
   do { s = await look(); if (s.map) { const k = s.window + ' with ' + s.made; if (seen.indexOf(k) < 0) seen.push(k); } await wait(50); } while (Date.now() < end && s.window !== WIDE);
   if (seen[0] !== SMALL + ' with 1088,480' || seen[seen.length - 1] !== WIDE + ' with 1632,656' || seen.indexOf(WIDE + ' with 1088,480') >= 0) throw new Error('windows and pictures: ' + seen.join(' | '));
 });
+test('map: soft on every side, in both sizes', async () => {
+  const FRAME = [[160, 103], [210, 78], [260, 54], [310, 36], [460, 16], [700, 6], [960, 2], [1210, 6], [1460, 16], [1610, 36], [1660, 49], [1710, 71], [1760, 94]];      // where the cluster's frame ends, measured in the car
+  const hard = (s) => {                                        // from one pixel to the next the map never changes much, and its last pixel is black
+    const r = s.window.split(',').map(Number), at = (x, y) => (x > r[0] && x < r[0] + r[2] && y > r[1] && y < r[1] + r[3] ? s.light(x, y) : 0), bad = [];
+    for (let y = r[1] ? r[1] - 3.5 : 0.5; y < r[1] + r[3] + 4; y++) for (let x = r[0] - 3.5; x < r[0] + r[2] + 4; x += y % 8 === 4.5 ? 1 : 8) if (Math.max(Math.abs(at(x, y) - at(x + 1, y)), Math.abs(at(x, y) - at(x, y + 1))) > 0.03) bad.push('hard at ' + x + ', ' + y);
+    if (!r[1]) FRAME.forEach(([x, y]) => { const k = at(x, y + 0.5); if (k > 0.3) bad.push(Math.round(k * 100) + '% of it at the frame at ' + x + ', ' + y); });
+    if (at(960, 330) < 1) bad.push('dark in the middle'); if (bad.length) throw new Error(s.window + ': ' + bad.length + ' x, ' + bad.slice(0, 5).join(' | '));
+  };
+  hard(await reads(DRIVE)); await cr({ map: { sizes: 'one', plan: 'all' } }); hard(await reads(small(/./), 12000)); await cr({ map: TOOL }); hard(await reads(DRIVE, 12000));
+});
 test('map: the car stands, and so does the map', async () => {
   await app({ restart: true });                                 // "Waiting for your phone" comes only in the first minute
   const s = await reads(DRIVE, 9000), t = s.quiet; await stays('the map', (x) => x.map && x.window === WIDE && x.page['Phone map'] !== 'Maps on cluster is not running', 14000); const q = (await look()).quiet; if (q < 13000) throw new Error('this proves nothing: Maps on cluster has written its files ' + q + ' ms ago (' + t + ')');

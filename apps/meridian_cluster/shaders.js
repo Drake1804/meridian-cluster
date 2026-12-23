@@ -221,9 +221,10 @@ const CALL = make('call', OVER + ART + 'uniform float u_time, u_rad, u_out, u_ri
   '  over(o, vec3(1.0), art(p + u_cell.zw * 0.5));\n' +
   '  gl_FragColor = o * u_a;\n}\n');
 
-/* the map runs out softly. u_g: darkness at the start, a place, the darkness there, at the end; u_ax: direction and offset */
-const SHADE = make('shade', 'uniform vec4 u_g;\nuniform vec3 u_ax;\n' +
-  'void main() { float t = clamp(dot(v_uv, u_ax.xy) + u_ax.z, 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (t < u_g.y ? mix(u_g.x, u_g.z, t / u_g.y) : mix(u_g.z, u_g.w, (t - u_g.y) / (1.0 - u_g.y))) * u_a); }\n');
+/* the map runs out softly: black at its edge, then in an S to full light. u_ax: the way in (x, y), how far along it the edge
+ * is already, and how much further back both ends of a side are: at the top they hang down with the cluster's frame */
+const SHADE = make('shade', 'uniform vec4 u_ax;\n' +
+  'void main() { float x = abs(v_uv.x * 2.0 - 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.0, 1.0, dot(v_uv, u_ax.xy) + u_ax.z - u_ax.w * x * x * x)) * u_a); }\n');
 
 /* black all over, except where BMW shows gear and drive mode */
 const BACK = make('backdrop', 'uniform vec4 u_hole;\nvoid main() { vec2 p = v_uv * u_r.zw; float h = step(u_hole.x, p.x) * step(p.x, u_hole.x + u_hole.z) * step(u_hole.y, p.y) * step(p.y, u_hole.y + u_hole.w); gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - h) * u_a); }\n');
