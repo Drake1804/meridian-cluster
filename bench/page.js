@@ -38,7 +38,7 @@
   B.model = function (t, dt) {
     const us = t.us, now = new Date(), sec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds(), T = t.turn;
     return Object.assign({
-      us, dt, snap: false, zones: false, boot: B.boot, hasMap: t.map, speed: us ? t.kmh / 3.6 / MPH : t.kmh, limit: t.limit, cruise: t.cruise, fuel: t.fuel, range: us ? t.rangeKm / 1.609344 : t.rangeKm,
+      us, dt, snap: false, zones: false, boot: B.boot, hasMap: t.map, speed: us ? t.kmh / 3.6 / MPH : t.kmh, limit: t.limit, cruise: t.cruise, fuel: t.fuel, range: us ? t.rangeKm / 1.609344 : t.rangeKm, mileage: Math.floor(us ? t.odoKm / 1.609344 : t.odoKm),
       rpm: t.rpm, red: 6500, top: 7000, coldLimit: window.coldLimit(t.oil), gear: t.gear, oilC: t.oil, waterC: t.water, engineOff: t.rpm < 1, outC: t.out, clock: hm(sec),
       date: us ? now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', ''),
       trip: '0.0', eco: us ? t.eco.toFixed(1) : (235.215 / t.eco).toFixed(1), tripTime: '0', song: t.song, songNew: t.songNew, playing: t.playing, call: t.call, message: t.message, blink: t.blink, belt: t.belt, letter: t.gear[0], mode: /SPORT/.test(t.mode) ? 'SPORT' : 'COMFORT',

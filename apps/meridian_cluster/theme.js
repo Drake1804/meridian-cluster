@@ -190,9 +190,9 @@ class Theme {
 
     D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]); D('mix', [0]);
     const g = (n, after, o) => this.group(n, after, o);
-    g('back', 0); g('veil', 1375, { rest: 1 }); g('glass', 0); g('main', 1500); g('sign', 1500); g('range', 1500); g('fuel', 1500); g('cruise', 1500); g('oil', 1500); g('water', 1500); g('outside', 1500); g('flake', 1500); g('ready', 1500);
+    g('back', 0); g('veil', 1375, { rest: 1 }); g('glass', 0); g('main', 1500); g('sign', 1500); g('range', 1500); g('fuel', 1500); g('cruise', 1500); g('oil', 1500); g('water', 1500); g('outside', 1500); g('mileage', 1500); g('flake', 1500); g('ready', 1500);
     g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 });
-    const G = this.G, Y = 595, F = 698;                      // baselines of the values: in the panels, on the foot line
+    const G = this.G, Y = 595, F = 698, UP = 9;              // baselines of the values: in the panels, on the foot line. UP: beside an icon, with no word over it
 
     // black behind everything, and the map's window with soft sides
     E(G.back, S.BACK, [0, 0, 1920, 720], { klass: 'ambient', exclusive: true, u: { u_hole: [GEAR.x, GEAR.y, GEAR.w, GEAR.h] } });
@@ -219,11 +219,11 @@ class Theme {
     this.unit = T(G.main, 't27', [347, 522, 90], C.dim, { z: 12, max: 8 });
     this.sign = E(G.sign, S.SIGN, [415, 427, 82, 82], { z: 12, cell: 'limit', u: { u_us: [1] } });
     this.limit = T(G.sign, 'us38', [396, 495, 120], C.print, { z: 13, align: 'center', max: 4, px: 60, py: 85 });
-    this.range = E(G.range, S.MARK, [108, Y - 54, 174, 69], { z: 12, cell: 'range', u: { u_ci: C.soft, u_cn: C.dim, u_cf: C.ink, u_line: [4, 166, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
-    this.rangeN = T(G.range, 'n33', [162, Y, 130], C.ink, { z: 12, max: 8 });
-    E(G.fuel, S.MARK, [292, Y - 54, 160, 69], { z: 12, cell: 'average', u: { u_ci: C.dim, u_cn: C.dim, u_cf: C.ink, u_line: [2, 154, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
-    this.fuelN = T(G.fuel, 'n33', [293, Y, 178], C.ink, { z: 12, max: 8 });
-    this.cruise = E(G.cruise, S.MARK, [343, 423, 46, 46], { z: 12, cell: 'set', u: { u_ci: C.green, u_cn: C.green, u_cf: C.green, u_line: [0, 0, 0], u_rule: [0, 0, 0, 0], u_fill: [0] } });
+    this.range = E(G.range, S.MARK, [108, Y - 54, 174, 69], { z: 12, cell: 'range', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
+    this.rangeN = T(G.range, 'n33', [162, Y - UP, 130], C.ink, { z: 12, max: 8 });
+    E(G.fuel, S.MARK, [292, Y - 54, 160, 69], { z: 12, cell: '', u: { u_ci: C.dim, u_cf: C.ink, u_line: [2, 154, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
+    this.fuelN = T(G.fuel, 'n33', [293, Y - UP, 178], C.ink, { z: 12, max: 8 });
+    this.cruise = E(G.cruise, S.MARK, [343, 423, 46, 46], { z: 12, cell: 'set', u: { u_ci: C.green, u_cf: C.green, u_line: [0, 0, 0], u_rule: [0, 0, 0, 0], u_fill: [0] } });
     this.cruiseN = T(G.cruise, 'n33', [347, 491, 70], C.green, { z: 12, max: 4 });
 
     // right: revs, and the two temperatures that decide how many of them are free
@@ -234,10 +234,11 @@ class Theme {
     const heat = (group, x, cell) => ({ mark: E(group, S.HEAT, [x - 4, 549, 176, 67], { z: 12, cell, u: { u_c: C.ink, u_i: C.soft, u_z: [0.4, 1, 0.4], u_at: [0.5] } }), num: T(group, 'n37', [x + 54, Y - 7, 160], C.ink, { z: 12, max: 8 }) });
     this.oil = heat(G.oil, 1480, 'oil'); this.water = heat(G.water, 1662, 'water');
 
-    // foot line: outside, time
-    this.outside = E(G.outside, S.MARK, [108, F - 54, 174, 69], { z: 14, cell: 'outside', u: { u_ci: C.soft, u_cn: C.dim, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
-    this.outsideN = T(G.outside, 'n33', [162, F, 160], C.ink, { z: 14, max: 8 });
-    E(G.main, S.MARK, [1658, F - 54, 174, 69], { z: 14, cell: '', u: { u_ci: C.soft, u_cn: C.dim, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
+    // foot line: outside, mileage, time. The mileage has its icon and its line in the lettering: the service has no layer left for them
+    this.outside = E(G.outside, S.MARK, [108, F - 54, 174, 69], { z: 14, cell: 'outside', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
+    this.outsideN = T(G.outside, 'n33', [162, F - UP, 160], C.ink, { z: 14, max: 8 });
+    this.mileage = T(G.mileage, 'n33', [292, F - UP, 300], C.ink, { z: 14, max: 12 });
+    E(G.main, S.MARK, [1658, F - 54, 174, 69], { z: 14, cell: '', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
     this.date = T(G.main, 't22', [1662, F - 34, 200], C.dim, { z: 14, max: 16 }); this.time = T(G.main, 'n33', [1661, F, 160], C.ink, { z: 14, max: 8 });
     // no map: what the trip computer counts
     E(G.trip, S.TRIP, [648, F - 53, 340, 67], { z: 14, cell: 'trip' });
@@ -343,7 +344,7 @@ class Theme {
     if (V.range) {
       const c = V.range.low ? C.amber : null, unit = V.range.num.length > 3 ? '' : u('distance', 'n33', 'mi', 'km');      // a thousand kilometers leave no room for it
       this.write(this.rangeN, L.put('n33', V.range.num) + unit); this.tint(this.rangeN, c || C.ink);
-      this.uniform(this.range, 'u_ci', c || C.soft); this.uniform(this.range, 'u_cn', c || C.dim); this.uniform(this.range, 'u_cf', c || C.ink); this.uniform(this.range, 'u_fill', [V.range.fill === null ? 0 : Math.round(V.range.fill * 332) / 2]);
+      this.uniform(this.range, 'u_ci', c || C.soft); this.uniform(this.range, 'u_cf', c || C.ink); this.uniform(this.range, 'u_fill', [V.range.fill === null ? 0 : Math.round(V.range.fill * 332) / 2]);
     }
     this.fade(G.range, V.range ? 1 : 0, 500);
     if (V.fuel) this.write(this.fuelN, L.put('n33', V.fuel) + u('fuel', 'n33', 'mpg', 'l/100 km')); this.fade(G.fuel, V.fuel ? 1 : 0, 500);
@@ -360,9 +361,10 @@ class Theme {
     // foot line
     if (V.outside) {
       const icy = V.outside.icy, c = icy ? C.ice : null; this.write(this.outsideN, L.put('n33', V.outside.num) + u('temp', 'n33', '°F', '°C')); this.tint(this.outsideN, c || C.ink);
-      this.uniform(this.outside, 'u_cell', this.o.atlas.cells[icy ? 'icy' : 'outside']); this.uniform(this.outside, 'u_ci', c || C.soft); this.uniform(this.outside, 'u_cn', c || C.dim); this.uniform(this.outside, 'u_rule', icy ? C.ice.concat(1) : [1, 1, 1, 0.3]);
+      this.uniform(this.outside, 'u_cell', this.o.atlas.cells[icy ? 'icy' : 'outside']); this.uniform(this.outside, 'u_ci', c || C.soft); this.uniform(this.outside, 'u_rule', icy ? C.ice.concat(1) : [1, 1, 1, 0.3]);
     }
     this.fade(G.outside, V.outside ? 1 : 0, 500);
+    if (V.mileage) this.write(this.mileage, L.icon(V.mileage.length > 6 ? 'rule258' : 'rule226') + L.icon('road') + L.put('n33', V.mileage) + u('distance', 'n33', 'mi', 'km')); this.fade(G.mileage, V.mileage ? 1 : 0, 500);
     this.write(this.date, L.put('t22', V.date)); this.write(this.time, L.put('n33', V.time));
     if (V.message !== this.message) { this.message = V.message; this.messageAt = now; if (!V.message) { this.cr.cutout('panel', null, 1); this.hole = false; } }
     if (V.message && !this.hole && now - this.messageAt > 280) { this.hole = true; this.cr.cutout('panel', MESSAGE, 1); }

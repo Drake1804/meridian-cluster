@@ -128,6 +128,7 @@
       c.fillStyle = '#0b101b'; c.beginPath(); c.roundRect(8.2, 7, 8, 6.8, 1); c.fill();
       c.lineWidth = 2.4; c.beginPath(); c.moveTo(19.4, 16); c.lineTo(21.6, 16); c.quadraticCurveTo(23.4, 16, 23.4, 18); c.lineTo(23.4, 22.6); c.quadraticCurveTo(23.4, 25.2, 25.6, 25.2); c.quadraticCurveTo(27.8, 25.2, 27.8, 22.6); c.lineTo(27.8, 11.6); c.lineTo(23.2, 6.8); c.stroke();
     },
+    road: (c) => { c.lineWidth = 2.4; c.beginPath(); [[5, 27.5, 11.6, 5], [27, 27.5, 20.4, 5], [16, 5.4, 16, 8.6], [16, 13.6, 16, 18], [16, 23, 16, 27.5]].forEach((l) => { c.moveTo(l[0], l[1]); c.lineTo(l[2], l[3]); }); c.stroke(); },
     flag: (c) => { c.lineWidth = 2.8; c.beginPath(); c.moveTo(7, 4); c.lineTo(7, 29); c.stroke(); c.beginPath(); c.moveTo(7, 5); c.lineTo(27, 5); c.lineTo(22.6, 11.4); c.lineTo(27, 18); c.lineTo(7, 18); c.closePath(); c.fill(); },
     cruise: (c) => { c.beginPath(); c.arc(15, 17.5, 11.4, Math.PI * 0.78, Math.PI * 1.98); c.stroke(); c.beginPath(); c.moveTo(15, 17.5); c.lineTo(9.6, 11.4); c.stroke(); c.beginPath(); c.moveTo(31, 8.6); c.lineTo(23.2, 9.2); c.lineTo(27.6, 15); c.closePath(); c.fill(); }
   };
@@ -281,14 +282,14 @@
 
   const sweepOf = (b) => (b < 2.3 ? Math.sin(Math.PI * k01((b - 0.75) / 1.45)) : 0);
 
-  /* ---------- small widgets: picture, name, value, all on a thin line ---------- */
+  /* ---------- small widgets: a value on a thin line, beside a picture or under a name ---------- */
   const COL = { a: 112, b: 294, c: 1480, d: 1662, w: 166 };               // four columns, shared by the panels and the foot line
   const ROW = { panel: 595, foot: 698 };                                   // baselines of the values
   function widget(ctx, o) {                                                // x y icon name num unit col quiet w
     const c = o.col || C.ink, q = o.col || C.soft, x = o.x, y = o.y;
     if (o.icon) icon(ctx, o.icon, x - 3, y - 43, 44, q);
-    text(ctx, o.name, x + (o.icon ? 51 : 0), y - 34, 22, 500, o.col || C.dim);
-    value(ctx, o.num, o.unit, x + (o.icon ? 50 : -1), y, 33, c);
+    if (o.name) text(ctx, o.name, x, y - 34, 22, 500, C.dim);
+    value(ctx, o.num, o.unit, x + (o.icon ? 50 : -1), o.name ? y : y - 9, 33, c);      // without a name: in the middle of the picture
   }
   function rule(ctx, x, y, w, col, h) { ctx.fillStyle = col; ctx.fillRect(x, y + 11, w, h || 2.4); }
   const LINE = 'rgba(255,255,255,.3)';
@@ -316,9 +317,9 @@
     text(ctx, m.us ? 'mph' : 'km/h', 347, base, 27, 500, C.dim);
     this.sign(ctx, m, txt);
     const low = m.fuel < 0.13, y = ROW.panel;
-    widget(ctx, { x: COL.a, y, icon: 'fuel', name: 'Range', num: String(Math.round(m.range)), unit: m.us ? 'mi' : 'km', col: low ? C.amber : null });
+    widget(ctx, { x: COL.a, y, icon: 'fuel', num: String(Math.round(m.range)), unit: m.us ? 'mi' : 'km', col: low ? C.amber : null });
     rule(ctx, COL.a, y, COL.w, 'rgba(255,255,255,.2)', 3); rule(ctx, COL.a, y, COL.w * k01(m.fuel), low ? C.amber : C.ink, 3);
-    widget(ctx, { x: COL.b, y, name: 'Average', num: m.eco, unit: m.us ? 'mpg' : 'l/100 km' }); rule(ctx, COL.b, y, 154, 'rgba(255,255,255,.2)', 3);
+    widget(ctx, { x: COL.b, y, num: m.eco, unit: m.us ? 'mpg' : 'l/100 km' }); rule(ctx, COL.b, y, 154, 'rgba(255,255,255,.2)', 3);
     if (k.cruise > 0) {                                                    // over the unit, which is its own as well
       ctx.globalAlpha = txt * ease(k.cruise); icon(ctx, 'cruise', 344, 424, 44, C.green); value(ctx, String(m.cruise), '', 347, 491, 33, C.green);
     }
@@ -413,12 +414,13 @@
   function cover(ctx, img, x, y, s, r) { ctx.save(); box(ctx, x, y, s, s, r); ctx.clip(); ctx.drawImage(img, x, y, s, s); ctx.restore(); ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = 1.2; box(ctx, x + 0.6, y + 0.6, s - 1.2, s - 1.2, r); ctx.stroke(); }
   const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
-  /* foot line: outside temperature, song or call, time. BMW keeps its own gear window. */
+  /* foot line: outside temperature, mileage, song or call, time. BMW keeps its own gear window. */
   Theme.prototype.foot = function (ctx, m, txt) {
     const k = this.k, y = ROW.foot, icy = m.outC <= 3, w = COL.w;
     ctx.save(); ctx.globalAlpha = txt;
-    widget(ctx, { x: COL.a, y, icon: icy ? 'flake' : 'outside', name: 'Outside', num: String(Math.round(m.us ? m.outC * 1.8 + 32 : m.outC)), unit: m.us ? '°F' : '°C', col: icy ? C.ice : null });
+    widget(ctx, { x: COL.a, y, icon: icy ? 'flake' : 'outside', num: String(Math.round(m.us ? m.outC * 1.8 + 32 : m.outC)), unit: m.us ? '°F' : '°C', col: icy ? C.ice : null });
     rule(ctx, COL.a, y, w, icy ? C.ice : LINE);
+    const far = m.mileage.toLocaleString('en-US'); widget(ctx, { x: 296, y, icon: 'road', num: far, unit: m.us ? 'mi' : 'km' }); rule(ctx, 296, y, far.length > 6 ? 258 : 226, LINE);
     widget(ctx, { x: COL.d, y, name: m.date, num: m.clock, unit: '' }); rule(ctx, COL.d, y, w, LINE);
     const show = txt * (1 - ease(k.msg));
     if (show > 0.01) {

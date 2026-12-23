@@ -35,6 +35,8 @@ const read = {
   stage: (v) => { const s = get(v, 'statusActualStageDrive'); return typeof s === 'string' && /^[PRND]$/.test(s) ? s : STAGE[num(s)] || null; },
   liters: (v) => { const n = num(get(v, 'fluidLevelFuelTank')); return n === null || n < 0 || n > 150 ? null : n; },
   rangeKm: (v) => { const n = num(get(v, 'range')); return n === null || n < 0 || n >= NONE ? null : n; },
+  /* the odometer, in whole kilometers. 0 and a full 24 bits: the car has not filled it in */
+  mileage: (v) => { const n = num(get(v, 'mileageKilometre')); return n === null || n < 1 || n >= 16777215 ? null : n; },
   /* the trip computer's average, whatever unit it is in, as liters per 100 km. Cars name the unit, VERBRAUCH_IN_MPG_US, or give its number */
   average: (v) => {
     const raw = num(get(v, 'consumptionAverage1BC1')), unit = String(get(v, 'statusUnitOfMeasurementConsumptionBC')).toUpperCase();
@@ -81,7 +83,7 @@ const read = {
 class Feed {
   constructor(o) {
     this.o = o; this.log = o.log; this.subs = []; this.stopped = false; this.said = {}; this.lines = {};
-    this.car = { kmh: null, rpm: null, oil: null, water: null, outside: null, condition: null, stage: null, liters: null, rangeKm: null, average: null, sport: null, cruise: null, limit: null, goal: { s: null, m: null, at: 0 } };
+    this.car = { kmh: null, rpm: null, oil: null, water: null, outside: null, condition: null, stage: null, liters: null, rangeKm: null, mileage: null, average: null, sport: null, cruise: null, limit: null, goal: { s: null, m: null, at: 0 } };
     this.at = { kmh: 0, rpm: 0 }; this.limitTill = 0;
     this.trip = { km: 0, ms: 0, idle: 0 };
     this.messages = new Messages();
@@ -116,9 +118,9 @@ class Feed {
     watch('condition', 'de.bmw.infrastructure.VehicleCondition', '1', { VehicleCondition: (v) => { this.few('state', get(v, 'statusConditionVehicle')); this.state(read.condition(v)); } }, () => this.state(null));
     watch('outside', 'de.bmw.infrastructure.EnvironmentalInformation', '1', { ExteriorTemperature: (v) => this.put('outside', read.outside(v)) }, () => this.put('outside', null));
     watch('fuel', KOMBI, '1', {
-      statusRangeTankStatus: (v) => { this.put('liters', read.liters(v)); this.put('rangeKm', read.rangeKm(v)); },
+      statusRangeTankStatus: (v) => { this.put('liters', read.liters(v)); this.put('rangeKm', read.rangeKm(v)); this.put('mileage', read.mileage(v)); },
       statusBordcomputerAverage: (v) => this.put('average', read.average(v))
-    }, () => ['liters', 'rangeKm', 'average'].forEach((k) => this.put(k, null)), { pollMs: 10000 });
+    }, () => ['liters', 'rangeKm', 'mileage', 'average'].forEach((k) => this.put(k, null)), { pollMs: 10000 });
     watch('gear', 'de.bmw.infrastructure.VehicleInformation', '1', { statusGearboxDrive: (v) => { c.stage = read.stage(v); } }, () => { c.stage = null; });
     watch('mode', 'de.bmw.infotainment.drivingexcitement.FES', '1', { statusFESVehicleDynamicSwitchHMI: (v) => {
       const m = read.mode(v); this.few('mode', get(v, 'actualValueModeDrivingExperience'));

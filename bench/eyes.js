@@ -3,6 +3,7 @@
  * service: every line of text with its color, which pictures are there, where the dials stand. Only what can be seen.
  *
  *   const see = eyes(sceneJson, now);   see.speed === '30', see.color.speed === 'ink', see.on['big.cover'], see.dial.lim
+ *   see.wide.mileage                    where a line of text ends, in pixels of the cluster
  *   see.tank                            the line under the range, 0 to 100
  *   see.on.back, see.behind, see.backs  the cover behind the music, the asset it is in, a number that grows with every one sent
  *   see.light(x, y)                     what the map's soft sides leave of it at a point: 0 is black, 1 all of it */
@@ -14,7 +15,7 @@ const atlas = require(path.join(A, 'art', 'atlas.json'));
 
 /* the app makes its layers in a fixed order: the same theme, made here without a connection, gives the names */
 const T = new Theme({ app: 'eyes', socket: '/none', atlas, log: { info() {}, warn() {}, error() {} } });
-const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, average: T.fuelN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, date: T.date, time: T.time, hint: T.hint,
+const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, average: T.fuelN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, mileage: T.mileage, date: T.date, time: T.time, hint: T.hint,
   trip: T.trip[0], driving: T.trip[1], 'big.title': T.quiet.title, 'big.sub': T.quiet.sub, 'big.at': T.quiet.at, 'big.left': T.quiet.left, 'foot.title': T.foot.title, 'foot.sub': T.foot.sub, 'card.title': T.card.title, 'card.sub': T.card.sub,
   arrow: T.next.arrow, dist: T.next.dist, exit: T.next.exit, road: T.next.road, arrive: T.next.at, left: T.next.left, flag: T.next.flag };
 const THINGS = { veil: T.G.veil.layers[0], sign: T.sign, back: T.scene, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
@@ -24,7 +25,7 @@ const NAMES = {}; Object.keys(atlas.units).forEach((k) => { NAMES[atlas.units[k]
 function plain(set, s) {
   let out = ''; const first = s.codePointAt(0);
   if (!NAMES[first]) set = Object.keys(atlas.sets).filter((n) => atlas.sets[n].font === atlas.sets[set].font && first - atlas.sets[n].shift > 31 && first - atlas.sets[n].shift < 127)[0] || set;      // the speed limit comes in several sizes
-  for (const c of s) { const k = c.codePointAt(0), n = NAMES[k]; out += n ? (n[0] === '<' ? n : (/°/.test(n) ? '' : ' ') + n.slice(3)) : String.fromCodePoint(k - atlas.sets[set].shift); }
+  for (const c of s) { const k = c.codePointAt(0), n = NAMES[k]; out += n ? (/^<rule/.test(n) ? '' : n[0] === '<' ? n : (/°/.test(n) ? '' : ' ') + n.slice(3)) : String.fromCodePoint(k - atlas.sets[set].shift); }
   return out;
 }
 function tone(c) {
@@ -34,7 +35,7 @@ function tone(c) {
 }
 
 module.exports = function eyes(json, now) {
-  const s = Scene.from(json), see = { color: {}, on: {}, dial: {}, alpha: {} };
+  const s = Scene.from(json), see = { color: {}, on: {}, dial: {}, alpha: {}, wide: {} };
   const last = (l, f) => { const k = Object.keys(l.anims).filter((n) => f(l.anims[n])); return k.length ? l.anims[k[k.length - 1]] : null; };
   const value = (ref) => { const v = s.items.get(ref); if (!v) return [0]; const a = last(v, () => true); return a ? Scene.play(a, now) : v.v; };
   see.layers = 0; s.items.forEach((i) => { if (i.type === 'layer' && i.visible) see.layers++; });
@@ -43,7 +44,7 @@ module.exports = function eyes(json, now) {
     const l = s.items.get(LINES[n].ref); if (!l || !l.visible || !l.text) return;
     const a = last(l, (x) => x.property === 'uniform' && x.name === 'u_color'), c = a ? Scene.play(a, now) : l.color, k = a ? Math.max(1e-4, c[3]) : 1; if (c[3] < 0.3) return;
     see[n] = plain(LINES[n].set, l.text); see.color[n] = tone([c[0] / k, c[1] / k, c[2] / k]); see.alpha[n] = c[3];
-    const f = s.items.get(l.font), q = Scene.layout(l, f); if (q.width > l.w + 0.5) see.cut = (see.cut || []).concat(n + ' "' + see[n] + '" ' + q.width + ' in ' + l.w);
+    const f = s.items.get(l.font), q = Scene.layout(l, f); see.wide[n] = l.x + q.width; if (q.width > l.w + 0.5) see.cut = (see.cut || []).concat(n + ' "' + see[n] + '" ' + q.width + ' in ' + l.w);
   });
   // the service draws a layer only when all its pictures have come
   Object.keys(THINGS).forEach((n) => { const l = s.items.get(THINGS[n].ref); if (l && l.visible && l.links.u_a && value(l.links.u_a)[0] > 0.3 && Object.keys(l.binds).every((k) => (s.items.get(l.binds[k]) || {}).version > 0)) see.on[n] = true; });

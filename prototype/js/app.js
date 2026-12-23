@@ -36,7 +36,7 @@
     return {
       us, dt, snap: sim.snap, zones: set.zones, boot: sim.boot, hasMap: sim.phone,
       speed: us ? sim.v / MPH : sim.v * 3.6, limit: us ? mph : LIMIT_EU[mph], cruise: sim.cruise ? (us ? sim.cruise : Math.round(sim.cruise * 1.609)) : 0,
-      fuel: sim.fuel, range: sim.fuel * 440 * (us ? 1 : 1.609),
+      fuel: sim.fuel, range: sim.fuel * 440 * (us ? 1 : 1.609), mileage: Math.floor((us ? 24318 : 39137) + sim.trip * (us ? 1 : 1.609)),
       rpm: sim.rpm, red: RED, top: TOP, coldLimit: window.coldLimit(sim.oil), gear: sim.pos === 'P' ? 'P' : 'D' + sim.gear, oilC: sim.oil, waterC: sim.water, engineOff: sim.stopped,
       outC: sim.outside, clock: hm(sim.clock), date: us ? 'Tue, Dec 22' : 'Tue 22 Dec', trip: (us ? sim.trip : sim.trip * 1.609).toFixed(1), eco: us ? '24.8' : '9.5', tripTime: String(Math.round(31 + sim.t / 60)),
       song: { title: song.title, artist: song.artist, len: song.len, art: song.art, at: sim.songAt }, songNew: sim.songNew || 0, playing: sim.playing,

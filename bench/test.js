@@ -31,7 +31,7 @@ const pixels = (ref) => new Promise((ok, no) => { http.get({ host: '127.0.0.1', 
 const car = (o) => call('POST', '/car', o), cr = (o) => call('POST', '/cr', o), app = (o) => call('POST', '/app', o), set = (o) => app({ set: o });
 const still = (o) => car({ still: Object.assign({ kmh: 45, rpm: 1650 }, o) });
 const look = async () => { const r = await call('GET', '/scene'), see = eyes(r.scene, r.now); see.app = r.app; see.page = r.page; see.shown = r.map.shows; see.made = r.map.made.join(); see.quiet = r.quiet; see.stats = r.stats; see.refused = r.refused; return see; };
-const show = (s) => { const c = Object.assign({}, s); ['alpha', 'stats', 'refused', 'app', 'moves'].forEach((k) => delete c[k]); return JSON.stringify(c); };
+const show = (s) => { const c = Object.assign({}, s); ['alpha', 'wide', 'stats', 'refused', 'app', 'moves'].forEach((k) => delete c[k]); return JSON.stringify(c); };
 
 /* waits until f holds, or says what there was instead */
 async function until(what, f, ms) {
@@ -49,7 +49,7 @@ async function reads(w, ms) {
   let bad = []; try { return await until('', (s) => { bad = fits(s, w); return !bad.length; }, ms); } catch (e) { throw new Error('should be ' + bad.map((k) => k + ' = ' + (w[k] instanceof RegExp || typeof w[k] === 'function' ? String(w[k]) : JSON.stringify(w[k]))).join(', ') + e.message.slice(e.message.indexOf('\n'))); }
 }
 const HOLE = '1190,660,260,60', BOX = '640,606,540,114', WIDE = '144,0,1632,656', SMALL = '416,88,1088,480';
-const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: ['24.8 mpg', 'ink'], driving: null,
+const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], mileage: ['<road>24,318 mi', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: ['24.8 mpg', 'ink'], driving: null,
   'big.title': null, 'big.sub': null, 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['Mira Holt', 'dim'], arrow: '<turnR>', dist: '400 ft', exit: null, road: 'Harbor Ave', arrive: /^1?\d:\d\d$/, left: /^12 min · 8\.\d mi$/, flag: '<flag>', map: true, shown: true, window: WIDE, made: '1632,656', holes: HOLE, 'dial.lim': 13, 'dial.live': 1, 'dial.grow': 1 };
 const SETTLED = Object.assign({ quiet: (ms) => ms > 1500 }, DRIVE);                       // and the app, which looks about once a second, knows the map's last word
 const NOTHING = { theme: false, holes: '' };
@@ -68,13 +68,13 @@ test('start: off in the settings, then the button', async () => {
 /* ---------- settings ---------- */
 test('units: all of them metric, and so is the phone', async () => {
   await set(METRIC); await car({ set: { us: false } }); await still({ limit: 50, eco: 24.8 });
-  await reads({ speed: '48', unit: 'km/h', limit: '50', range: '502 km', oil: '101°C', water: '95°C', outside: '6°C', average: '9.5 l/100 km', dist: '130 m', left: /^12 min · 13\.\d km$/, date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ });
+  await reads({ speed: '48', unit: 'km/h', limit: '50', range: '502 km', oil: '101°C', water: '95°C', outside: '6°C', mileage: '<road>39,137 km', average: '9.5 l/100 km', dist: '130 m', left: /^12 min · 13\.\d km$/, date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ });
   await still({ limit: 120, map: false, phone: false, eco: 9.5 }); await reads({ limit: '120', average: '25 l/100 km', trip: / km$/, driving: / min$/ }, 8000);
   await still({ limit: 50, map: false, phone: false, eco: 24 }); await reads({ average: '9.8 l/100 km' }, 8000);
 });
 test('units: each on its own', async () => {
-  const us = { speed: '30', unit: 'mph', limit: '30', range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', average: '24.8 mpg', dist: '400 ft', left: DRIVE.left, date: DRIVE.date };
-  for (const [key, w] of [['unit_speed', { speed: '48', unit: 'km/h' }], ['unit_distance', { range: '502 km', dist: '120 m', left: /^12 min · 13\.\d km$/ }], ['unit_temp', { oil: '101°C', water: '95°C', outside: '6°C' }], ['unit_fuel', { average: '9.5 l/100 km' }]]) {
+  const us = { speed: '30', unit: 'mph', limit: '30', range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', mileage: '<road>24,318 mi', average: '24.8 mpg', dist: '400 ft', left: DRIVE.left, date: DRIVE.date };
+  for (const [key, w] of [['unit_speed', { speed: '48', unit: 'km/h' }], ['unit_distance', { range: '502 km', mileage: '<road>39,137 km', dist: '120 m', left: /^12 min · 13\.\d km$/ }], ['unit_temp', { oil: '101°C', water: '95°C', outside: '6°C' }], ['unit_fuel', { average: '9.5 l/100 km' }]]) {
     await set({ [key]: 'metric' }); await reads(Object.assign({}, us, w)); await set({ [key]: 'us' }); await reads(us);
   }
   await set({ unit_speed: 'metric' }); await still({ kmh: 60, limit: 30 }); await reads({ speed: ['63', 'amber'], limit: '30' }); await still({ kmh: 47, limit: 30 }); await reads({ speed: ['50', 'ink'] }); await set({ unit_speed: 'us' });      // the sign says 30 miles an hour
@@ -212,6 +212,21 @@ test('left panel: the longest values have room', async () => {
   await still({ kmh: 201, cruise: 125, limit: 70, eco: 199.9, rangeKm: 1005 }); room(await reads({ speed: '129', cruise: '125', limit: '70', average: '199.9 mpg', range: '624 mi' }, 9000));
   await set(METRIC); await car({ set: { us: false } }); await still({ kmh: 201, cruise: 200, limit: 130, eco: 18.9, rangeKm: 1005 }); room(await reads({ speed: '208', cruise: '200', limit: '130', average: '12.4 l/100 km', range: '1005' }, 9000));
 });
+test('mileage: as the car has it, or nothing', async () => {
+  const says = (n) => car({ raw: [[I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: 59, range: 502, mileageKilometre: n }]] }); await car({ set: { missing: { fuel: true } } });
+  for (const [n, us, metric] of [[1, '0 mi', '1 km'], [1609, '999 mi', '1,609 km'], [1610, '1,000 mi', '1,610 km'], [160934, '99,999 mi', '160,934 km'], [160935, '100,000 mi', '160,935 km']]) {
+    await says(n); await reads({ mileage: '<road>' + us }); await set({ unit_distance: 'metric' }); await reads({ mileage: '<road>' + metric }); await set({ unit_distance: 'us' });
+  }
+  for (const n of [0, 16777215, 4294967295, -5, 'x', null, undefined]) { await says(n); await reads({ mileage: null, range: '312 mi', outside: '43°F' }); await says(39137); await reads({ mileage: DRIVE.mileage }); }
+});
+test('mileage: it stays, whatever the middle shows', async () => {
+  const M = { mileage: DRIVE.mileage, outside: DRIVE.outside }; await still({ message: true }); await reads(Object.assign({ 'foot.title': null, holes: (h) => h.indexOf(BOX) >= 0 }, M)); await still({ call: { name: 'Anna Berg', t: 1 } }); await reads(Object.assign({ 'foot.title': 'Anna Berg' }, M), 9000);
+  await still({ map: false, phone: false, guided: false, turn: null }); await reads(Object.assign({ trip: / mi$/, 'big.title': 'Paper Lanterns' }, M), 8000);
+});
+test('mileage: the longest has room', async () => {
+  const fit = (s) => { const w = s.wide.mileage; if (s.cut || w > 646 - 16) throw new Error('it ends at ' + w + (s.cut ? ', cut: ' + s.cut : '')); };      // the song begins at 646
+  await still({ odoKm: 1430300 }); fit(await reads({ mileage: '<road>888,747 mi' })); await set({ unit_distance: 'metric' }); await still({ odoKm: 888888 }); fit(await reads({ mileage: '<road>888,888 km' }));
+});
 test('a tank that runs low', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'], average: ['24.8 mpg', 'ink'] }); await still({ fuel: 0.14 }); await reads({ range: ['312 mi', 'ink'] }); });
 test('a tank of another size', async () => {
   await still({ fuel: 0.5 }); await reads({ tank: 51, range: ['312 mi', 'ink'] });                    // 42 of 83 liters
@@ -304,7 +319,7 @@ test('calls: rings, talks, hangs up', async () => {
 
 /* ---------- the car is switched off ---------- */
 const says = (condition) => car({ raw: [[I.cond, 'VehicleCondition', { statusConditionVehicle: condition }]] });
-const PARKED = { theme: true, speed: '0', ready: ['OFF', 'soft'], 'dial.live': 0.4, 'dial.rpm': 0, range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', average: '24.8 mpg', hint: null };
+const PARKED = { theme: true, speed: '0', ready: ['OFF', 'soft'], 'dial.live': 0.4, 'dial.rpm': 0, range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', mileage: '<road>24,318 mi', average: '24.8 mpg', hint: null };
 test('off: the theme stays until the driver has left', async () => {
   await still({ kmh: 0, rpm: 0 }); await reads({ ready: ['READY', 'green'] }); await still({ kmh: 0, rpm: 0, condition: 12 }); await reads(Object.assign({ map: true }, PARKED)); await still({ kmh: 0, rpm: 0, condition: 5 });
   await stays('the theme, with OFF', (s) => !fits(s, PARKED).length, 4000); await still({ kmh: 0, rpm: 0, condition: 3 }); await reads(NOTHING, 1500); await stays('BMW’s own gauges', (s) => !s.theme, 1500);
@@ -316,7 +331,7 @@ test('off: music goes on, and the engine starts again', async () => {
 });
 test('off: its units fall asleep one after the other', async () => {
   const asleep = [[I.v2, 'statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 }], [I.cds, 'statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 65535 }], [I.cds, 'statusEngineTemperature', { temperatureEngineDrive: 255, temperatureEngineOilDrive: 255 }], [I.env, 'ExteriorTemperature', { temperatureExterior: 255 }],
-    [I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: 255, range: 4095 }], [I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: 4095 }]];
+    [I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: 255, range: 4095, mileageKilometre: 16777215 }], [I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: 4095 }]];
   await still({ kmh: 0, rpm: 0 }); await reads({ ready: 'READY' }); await car({ raw: asleep }); await wait(1200); await says('FAHRBEREITSCHAFT_BEENDEN'); await reads(PARKED, 1500); await says('WOHNEN'); await stays('every number', (s) => !fits(s, PARKED).length, 4000);      // the word that it is off comes last
   await says(15); await stays('the theme, without a word from the car', (s) => !fits(s, PARKED).length, 1500); await says('PARKEN_BN_IO'); await reads(NOTHING, 1500); await says(15); await stays('BMW’s own gauges', (s) => !s.theme, 2000);
   await still({}); await reads(DRIVE);
@@ -363,7 +378,7 @@ test('trouble: the app crashes', async () => { await app({ crash: true }); await
 /* what the driver misses when the car does not have a kind of signal. "": nothing at all */
 const CARD = { dist: null, road: null, arrow: null, arrive: null, left: null, flag: null };
 const LACKS = {
-  'vehicle.CDS': { oil: null, water: null, 'dial.live': 0.4, 'dial.lim': 13 }, 'vehicle.Vehicle2': NOTHING, EnvironmentalInformation: { outside: null }, VehicleCondition: {}, VehicleInformation: {}, KombiIF: { range: null, average: null }, 'drivingexcitement.FES': {}, ResetLogic: {}, FASuS: {}, 'dass.TrafficSignRecognition': {},
+  'vehicle.CDS': { oil: null, water: null, 'dial.live': 0.4, 'dial.lim': 13 }, 'vehicle.Vehicle2': NOTHING, EnvironmentalInformation: { outside: null }, VehicleCondition: {}, VehicleInformation: {}, KombiIF: { range: null, mileage: null, average: null }, 'drivingexcitement.FES': {}, ResetLogic: {}, FASuS: {}, 'dass.TrafficSignRecognition': {},
   SignRecognitionFrontCamera: { limit: null, 'on.sign': null }, CheckControlMaster: {}, KombiInterface_2: {}, 'guiding.Guidance': CARD, GuidanceEventList: CARD, ProjectedModeGuiding: {}, CarPlayManager: (s) => true, HmiMediaState: (s) => true, MediaPlayer: (s) => true, ConnectivityAggregator: {}, VoiceCall: {} };
 Object.keys(spec.interfaces || spec.signals).forEach((iface) => {
   const key = Object.keys(LACKS).filter((k) => iface.endsWith(k))[0];
@@ -377,7 +392,7 @@ Object.keys(spec.interfaces || spec.signals).forEach((iface) => {
 });
 test('nonsense from the car, in every signal', async () => {
   const junk = [null, undefined, '', 'SIGNAL_UNFILLED', NaN, -1, 1e99, 65535, 254, [], [null], {}, { value: null }, [[[]]], true, 'x'.repeat(5000), { list: 5 }, { list: [null, 7, { ccmId: {} }] }, { trafficSign: 'no', trafficSignRecognition: 3 }, { trafficSign: [null, { type: 7 }] }, { firstLineText: {}, secondLineText: 9 }, [{ key: 'TITLE' }, null, { value: 3 }],
-    { speedVehicleCentreOfGravity: 'fast', actualValueRPMEngineCrankshaft: {}, temperatureEngineDrive: [], temperatureEngineOilDrive: '99', temperatureExterior: 'cold', fluidLevelFuelTank: -4, range: 'far', travelTime: -7, elapsed: 'x', total: -3 }, { state: { state: {} } }];
+    { speedVehicleCentreOfGravity: 'fast', actualValueRPMEngineCrankshaft: {}, temperatureEngineDrive: [], temperatureEngineOilDrive: '99', temperatureExterior: 'cold', fluidLevelFuelTank: -4, range: 'far', mileageKilometre: 'far', travelTime: -7, elapsed: 'x', total: -3 }, { state: { state: {} } }];
   const L = spec.interfaces || spec.signals, raw = []; Object.keys(L).forEach((i) => { const f = Object.keys(L[i]).filter((k) => k[0] !== '_').concat(L[i]._broadcasts || []); f.forEach((k) => junk.forEach((v) => raw.push([i, k, v]))); });
   await car({ raw }); await wait(3000); await car({ raw: raw.reverse() }); await wait(3000); const s = await look(); if (s.app !== 'running') throw new Error('the app ended'); await app({ restart: true }); await reads(DRIVE, 9000);
 }, { lines: /./, after: 'nonsense' });

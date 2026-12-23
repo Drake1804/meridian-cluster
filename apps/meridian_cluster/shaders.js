@@ -130,12 +130,12 @@ const SCALE = make('scale', OVER + EASE + ART + 'uniform float u_rpm, u_lim, u_l
   '  a *= art(p) * ease(u_grow * 2.2 - v / 7.0) * u_live * u_a;\n' +
   '  gl_FragColor = vec4(c * a, a);\n}\n');
 
-/* the head of a small widget (icon and name) and the line under it. u_line: left, width, height; u_fill: filled pixels */
-const MARK = make('mark', OVER + SPAN + ART + 'uniform vec3 u_ci, u_cn, u_cf, u_line;\nuniform vec4 u_rule;\nuniform float u_fill;\n' +
+/* the icon of a small widget and the line under it. u_line: left, width, height; u_fill: filled pixels */
+const MARK = make('mark', OVER + SPAN + ART + 'uniform vec3 u_ci, u_cf, u_line;\nuniform vec4 u_rule;\nuniform float u_fill;\n' +
   'void main() {\n' +
   '  vec2 p = v_uv * u_r.zw;\n' +
   '  vec4 o = vec4(0.0);\n' +
-  '  over(o, p.x < 50.0 ? u_ci : u_cn, art(p));\n' +
+  '  over(o, u_ci, art(p));\n' +
   '  float y = span(p.y, 65.0, 65.0 + u_line.z);\n' +
   '  over(o, u_rule.rgb, u_rule.a * y * span(p.x, u_line.x, u_line.x + u_line.y));\n' +
   '  over(o, u_cf, y * span(p.x, u_line.x, u_line.x + u_fill));\n' +

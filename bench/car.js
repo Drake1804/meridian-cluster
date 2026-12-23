@@ -54,7 +54,7 @@ class Car {
     const s = this.sim, n = s.near || s.next(), L = this.map.route.legs, leg = this.map.at(s.s).leg, mph = (L[leg] || L[1]).mph;
     const left = (s.turns[5].s + 900 - s.s + s.len * 2) % s.len + 9200, song = s.radio ? this.w.RADIO : this.w.SONGS[s.song];
     const guided = s.guided && !!n.turn;
-    return { us: this.us, s: s.s, v: s.v, kmh: s.v * 3.6, rpm: s.stopped ? 0 : s.rpm, oil: s.oil, water: s.water, out: s.outside, fuel: s.fuel, rangeKm: s.fuel * 440 * 1.609344,
+    return { us: this.us, s: s.s, v: s.v, kmh: s.v * 3.6, rpm: s.stopped ? 0 : s.rpm, oil: s.oil, water: s.water, out: s.outside, fuel: s.fuel, rangeKm: s.fuel * 440 * 1.609344, odoKm: 39137 + s.s / 1000,
       eco: 24.8, limit: this.us ? mph : EU[mph], cruise: s.cruise ? (this.us ? s.cruise : Math.round(s.cruise * 1.609)) : 0, cruiseOn: true, phone: s.phone, map: s.phone, guided, app: this.app,
       gear: s.pos === 'P' ? 'P' : 'D' + s.gear, condition: this.name === 'cold' && s.since < 1.9 ? 8 : 10, mode: this.mode, blink: s.blink, belt: s.belt > 0,
       turn: guided ? { type: n.turn.type, road: n.turn.road, exit: n.turn.exit, big: n.turn.big, d: n.d } : null, leftM: left, leftS: left / 14.6,
@@ -79,7 +79,7 @@ class Car {
     put('out', 2000, I.env, 'ExteriorTemperature', { temperatureExterior: r((t.out + 40) * 2) });
     put('condition', 200, I.cond, 'VehicleCondition', { statusConditionVehicle: t.condition });
     put('gear', 100, I.info, 'statusGearboxDrive', { statusActualGearDrive: t.gear === 'P' ? 'N_OR_P' : 'G' + t.gear.slice(1), statusActualStageDrive: t.gear[0] });
-    put('fuel', 1000, I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: r(t.fuel * 83), range: r(t.rangeKm) });
+    put('fuel', 1000, I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: r(t.fuel * 83), range: r(t.rangeKm), mileageKilometre: Math.floor(t.odoKm) });
     put('average', 5000, I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: r(t.eco * 10), statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_MPG_US', speedAverage1BC1: 310 });
     put('mode', 300, I.fes, 'statusFESVehicleDynamicSwitchHMI', { actualValueModeDrivingExperience: t.mode });
     const c = t.cruise, code = c ? ((c & 15) << 8) | (c >> 4) : 0;
@@ -134,7 +134,7 @@ class Car {
 }
 
 /* a still picture's starting point: an everyday drive */
-const STILL = { s: 1500, v: 12.5, kmh: 45, rpm: 1650, oil: 101, water: 95, out: 6, fuel: 0.71, rangeKm: 502, eco: 24.8, limit: 30, cruise: 0, cruiseOn: true, phone: true, map: true, guided: true, app: 'apple',
+const STILL = { s: 1500, v: 12.5, kmh: 45, rpm: 1650, oil: 101, water: 95, out: 6, fuel: 0.71, rangeKm: 502, odoKm: 39137, eco: 24.8, limit: 30, cruise: 0, cruiseOn: true, phone: true, map: true, guided: true, app: 'apple',
   gear: 'D5', condition: 10, mode: 'COMFORT', blink: null, belt: false, turn: { type: 'right', road: 'Harbor Ave', exit: '', big: false, d: 128 }, leftM: 13360, leftS: 740,
   song: { title: 'Paper Lanterns', artist: 'Mira Holt', len: 214, art: 0, at: 71, radio: false }, songNew: 0, playing: true, call: null, message: false, free: false, near: 128, big: false };
 

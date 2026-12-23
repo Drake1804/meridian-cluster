@@ -116,7 +116,8 @@ class Model {
     V.free = this.free(); V.light = light(oil, water);
     const rpm = F.rpm(), rest = F.resting(); V.off = rpm === null || rpm < 400; V.word = rest ? 'OFF' : V.off && rpm !== null && c.condition === 10 ? 'READY' : '';
 
-    // foot line
+    // foot line. Of the miles only full ones, as an odometer counts
+    V.mileage = c.mileage === null ? null : String(Math.floor(us.distance ? c.mileage / MILE : c.mileage)).replace(/\B(?=(\d{3})+$)/g, ',');
     const out = this.quiet('out', c.outside, 1), t = this.clock(wall);
     V.outside = out === null ? null : { num: deg(out), icy: out <= 3 }; V.time = t.time; V.date = t.date;
     V.trip = [far(F.trip.km), String(Math.floor(F.trip.ms / 60000))];
