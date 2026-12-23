@@ -18,7 +18,7 @@ const log = {};
 process.on('uncaughtException', (e) => { log.error('UNCAUGHT, the car would end the app here: ' + (e && e.stack || e)); process.exit(1); });
 process.on('unhandledRejection', (e) => { log.error('UNHANDLED REJECTION: ' + (e && e.stack || e)); });
 
-fs.mkdirSync(dataDir, { recursive: true });
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);          // Node 8 does not know { recursive }
 const { headUnit } = require('../kit/tools/hu-stub.js');
 const image = (name, cv) => { try { send({ t: 'soft', name, png: (Buffer.isBuffer(cv) ? cv : cv.png()).toString('base64') }); } catch (e) { log.warn('screen: ' + e); } return Promise.resolve(); };
 const hu = headUnit(stage, { live: true, dataDir, log, image, noScreens: process.env.NO_SCREENS === '1' });

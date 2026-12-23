@@ -20,7 +20,7 @@ You need the [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the he
 
 To take it off again: **Stop theme** on its page gives you BMW's gauges back at once, and the Store removes the app.
 
-The branch `main` works as a source too. The car then builds the app itself, which takes a few minutes, and every change here counts as an update.
+The branch `main` works as a source too. The car then builds the app itself, which takes a few minutes, and every change to the app counts as an update, even without a new version.
 
 ## What its page tells you
 

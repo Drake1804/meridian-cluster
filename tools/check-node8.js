@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * check-node8.js - searches the code that runs on the unit (apps/*) for syntax and APIs that Node.js 8
+ * check-node8.js - searches the code that runs on the unit (apps/*, kit/runtime) for syntax and APIs that Node.js 8
  * does not have. Not a full parser: it catches the usual mistakes. Exits with code 1 if it finds anything.
  *
- *   node scripts/check-node8.js [folder ...]     (default: every folder in apps/ and native/)
+ *   node tools/check-node8.js [folder ...]     (default: every folder in apps/, and kit/runtime)
  */
 const fs = require('fs');
 const path = require('path');
@@ -12,9 +12,8 @@ const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 const APPS = path.join(ROOT, 'apps');
-const NATIVE = path.join(ROOT, 'native');
 const sub = (p) => (fs.existsSync(p) ? fs.readdirSync(p).map((d) => path.join(p, d)).filter((d) => fs.statSync(d).isDirectory()) : []);
-const DIRS = process.argv.length > 2 ? process.argv.slice(2).map((d) => path.resolve(d)) : sub(APPS).concat(sub(NATIVE));
+const DIRS = process.argv.length > 2 ? process.argv.slice(2).map((d) => path.resolve(d)) : sub(APPS).concat(path.join(ROOT, 'kit', 'runtime'));
 const RULES = [
     [/\?\./, 'optional chaining (?.) - ES2020'],
     [/\?\?/, 'nullish coalescing (??) - ES2020'],

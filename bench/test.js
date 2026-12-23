@@ -1,7 +1,7 @@
 'use strict';
 /* test.js - takes the app through everything a drive can bring and checks what the driver would read.
  *
- *   node bench/test.js              all of it, about five minutes, on a bench of its own (port 8079)
+ *   node bench/test.js              all of it, about ten minutes, on a bench of its own (port 8079)
  *   node bench/test.js titles stop  only the checks with these words in their names */
 const http = require('http');
 const path = require('path');
@@ -194,6 +194,7 @@ test('nonsense from the car, in every signal', async () => {
       const log = (await call('GET', '/log?n=400')).filter((l) => l.at >= at && (l.l === 'error' || l.l === 'warn') && !(t.o.lines && t.o.lines.test(l.s))); if (log.length) why = 'in the log: ' + log.slice(0, 4).map((l) => l.s.slice(0, 300)).join(' | ');
     } catch (e) { why = e.message; }
     done++; if (why) { bad++; failed = true; } console.log((why ? 'FAIL ' : 'ok   ') + t.name + ' (' + ((Date.now() - from) / 1000).toFixed(1) + ' s)' + (why ? '\n      ' + why : ''));
+    if (why) { const s = await call('GET', '/state'), said = (await call('GET', '/log?n=400')).filter((l) => l.at >= from).slice(-8); console.log('      the app: ' + s.app + said.map((l) => '\n        ' + l.l + ' ' + l.s.slice(0, 400)).join('')); }
   }
   console.log(done + ' checks, ' + bad + ' failed, the app on Node ' + (await call('GET', '/state')).node); over(bad ? 1 : 0);
 })();
