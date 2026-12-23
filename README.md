@@ -134,6 +134,7 @@ node tools/publish.js --dry-run
 | `theme.js`, `shaders.js`, `letters.js`, `motion.js` | draw it on the cluster |
 | `art/` | lettering and icons, made by `bench/bake.js` |
 | `app.json` | the signals it listens to, its settings |
+| `icon.png` | the app's tile in the Apps menu, 140 × 140. Made from `bench/icon.svg` by `bench/bake.js` |
 | `bench/` | the test bench. Nothing of it goes into the car |
 | `prototype/` | the design as a page for the browser. The bench's pretend car drives by its simulation |
 | `kit/` | the MGU App Kit the app is built with. My changes are marked "Meridian" |

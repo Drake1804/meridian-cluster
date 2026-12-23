@@ -88,7 +88,7 @@ const car = new Car({
 setInterval(() => tell('truth', { v: car.truth }), 33);
 
 /* ---------- http ---------- */
-const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', json: 'application/json', woff2: 'font/woff2' };
+const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', json: 'application/json', woff2: 'font/woff2' };
 const inside = (base, p) => { const f = path.resolve(base, '.' + path.sep + p); return f === base || f.startsWith(base + path.sep) ? f : null; };
 function file(res, f) {
   if (!f || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('not here'); }

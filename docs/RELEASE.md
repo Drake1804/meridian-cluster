@@ -4,6 +4,10 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.6**
+
+- **A new app icon.** It is the same mark, larger and with smooth edges.
+
 **New in 0.1.5**
 
 - **The map fades out on every side.** At the top it follows the curve of the cluster's frame, which used to cut it off hard in both corners. The sides and the bottom run out more softly, so no edge of the map shows.

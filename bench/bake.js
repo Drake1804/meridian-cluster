@@ -1,12 +1,37 @@
 /* bake.js - draws every letter, number, icon and arrow the theme uses, at the exact size it is shown, into one grey
  * picture (the atlas) and saves it with its tables as apps/meridian_cluster/art/atlas.json. Open http://localhost:8078/bake
- * after changing anything here, then build the app again.
+ * after changing anything here, then build the app again. /bake?icon makes only the app's icon, from bench/icon.svg.
  *
  * The car's drawing service has fonts of its own kind: a table that says where each character sits in the atlas. One
  * font here holds several sizes; a size other than the first has its characters shifted into Unicode's private area. */
 (async function () {
   'use strict';
   const out = document.getElementById('out'), say = (s) => { out.textContent += '\n' + s; };
+  const save = async (to, body) => (await (await fetch('/save?to=' + encodeURIComponent(to), { method: 'POST', body })).json());
+  const blob = (cv, type, q) => new Promise((ok) => cv.toBlob(ok, type || 'image/png', q));
+
+  /* ---------- the app's icon in the car's Apps menu: 140 x 140, the menu shows it pixel for pixel ----------
+   * Drawn 16 times as large and brought down here: the browser's own edges have hardly a step between white and black,
+   * and the slanted ones look like stairs. Each pixel takes in what lies up to one pixel around its middle. */
+  const ic = document.getElementById('icon'), mark = new Image(); mark.src = '/bench/icon.svg'; await mark.decode();
+  const shrink = (N, K) => {
+    const L = N * K, big = document.createElement('canvas'); big.width = big.height = L; const b = big.getContext('2d'); b.drawImage(mark, 0, 0, L, L);
+    const from = b.getImageData(0, 0, L, L).data, to = new ImageData(N, N), row = new Float32Array(N * L * 4), near = [];
+    for (let i = -K; i < K; i++) near.push(1 - Math.abs(i + 0.5) / K);      // they add up to K
+    for (let y = 0; y < L; y++) for (let x = 0; x < N; x++) for (let i = -K; i < K; i++) {
+      const u = x * K + K / 2 + i; if (u < 0 || u >= L) continue;
+      const p = (y * L + u) * 4, q = (y * N + x) * 4, a = from[p + 3] / 255 * near[i + K] / K; for (let c = 0; c < 3; c++) row[q + c] += from[p + c] * a; row[q + 3] += a;
+    }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const s = [0, 0, 0, 0], q = (y * N + x) * 4;
+      for (let i = -K; i < K; i++) { const v = y * K + K / 2 + i; if (v >= 0 && v < L) for (let c = 0; c < 4; c++) s[c] += row[(v * N + x) * 4 + c] * near[i + K] / K; }
+      if (s[3] < 0.001) continue; for (let c = 0; c < 3; c++) to.data[q + c] = s[c] / s[3]; to.data[q + 3] = 255 * Math.pow(Math.min(1, s[3]), 1 / 1.5);      // light on dark: half covered has to look half as bright
+    }
+    return to;
+  };
+  ic.getContext('2d').putImageData(shrink(140, 16), 0, 0); await save('apps/meridian_cluster/icon.png', await blob(ic));
+  if (location.search === '?icon') { say('icon.png\nDONE'); window.BAKED = true; return; }
+
   const src = await (await fetch('/prototype/js/cluster.js')).text();
   new Function(src.replace('window.Theme = Theme;', 'window.Theme = Theme; window.__H = { ICON, draw32, handset, LEAN, C, covers };'))();
   const { ICON, draw32, handset, LEAN, covers } = window.__H;
@@ -152,21 +177,14 @@
   for (const n in fonts) F[n] = { line: fonts[n].line, base: fonts[n].base, glyphs: fonts[n].G.map((g) => g.code + ':' + [g.x, g.y, g.w, g.h, g.left, g.top, g.adv].join(',')).join(' '), kerning: fonts[n].K.join(' ') };
   const T8 = {}; for (const n in tiles) T8[n] = b64(await zip(tiles[n]));
   const art = { w: W, h: Hh, z: b64(z), fonts: F, sets, units: UNITS, icons: ICONS, cells, tiles: T8 };
-  const save = async (to, body) => (await (await fetch('/save?to=' + encodeURIComponent(to), { method: 'POST', body })).json());
   const r = await save('apps/meridian_cluster/art/atlas.json', JSON.stringify(art));
 
   const A = document.getElementById('atlas'); A.width = W; A.height = Hh; const ac = A.getContext('2d'), im = ac.createImageData(W, Hh); for (let i = 0; i < px.length; i++) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = px[i]; im.data[i * 4 + 3] = 255; } ac.putImageData(im, 0, 0);
-  const blob = (cv, type, q) => new Promise((ok) => cv.toBlob(ok, type || 'image/png', q));
   await save('bench/shots/atlas.png', await blob(A));
 
-  /* ---------- the pretend phone's covers, and the app's icon on the center screen ---------- */
+  /* ---------- the pretend phone's covers ---------- */
   const C = covers();
   for (let i = 0; i < C.length; i++) { const c = document.createElement('canvas'); c.width = 600; c.height = 337; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 600, 337); g.drawImage(C[i], 131.5, 0, 337, 337); await save('bench/covers/' + i + '.jpg', await blob(c, 'image/jpeg', 0.9)); }
-  const ic = document.getElementById('icon'), g = ic.getContext('2d'); g.lineCap = g.lineJoin = 'round';
-  const lean = (px0, top, bottom, w, col) => { const l = (bottom - top) * LEAN; g.fillStyle = col; g.beginPath(); g.moveTo(px0, top); g.lineTo(px0 + w, top); g.lineTo(px0 + w + l, bottom); g.lineTo(px0 + l, bottom); g.fill(); };
-  g.save(); g.translate(140, 0); g.scale(-1, 1); lean(86, 34, 106, 9, '#fff'); g.restore(); lean(86, 34, 106, 9, '#d6986a');
-  g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(70, 50); g.lineTo(86, 90); g.lineTo(70, 81); g.lineTo(54, 90); g.closePath(); g.stroke();
-  await save('apps/meridian_cluster/icon.png', await blob(ic));
   say(JSON.stringify(r) + '\natlas ' + W + ' x ' + Hh + ', ' + (px.length / 1e6).toFixed(2) + ' million pixels, packed ' + Math.round(z.length / 1024) + ' KB\n' + Object.keys(F).map((n) => n + ': ' + fonts[n].G.length + ' glyphs, ' + fonts[n].K.length + ' pairs').join('\n') + '\nDONE');
   window.BAKED = true;
 })().catch((e) => { document.getElementById('out').textContent += '\n' + (e && e.stack || e); });

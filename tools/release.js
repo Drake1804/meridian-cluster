@@ -37,6 +37,7 @@ function pack(out, base) {
   const inside = JSON.parse(files.get('package/package.json').data.toString('utf8')), foreign = Array.from(files.keys()).filter((f) => /(^|\/)(node_modules|oap-sdk)(\/|$)/.test(f));
   if (inside.name !== ID || inside.version !== spec.version) throw new Error('the package says it is ' + inside.name + '@' + inside.version + ', not ' + ID + '@' + spec.version);
   if (foreign.length) throw new Error('BMW’s oap-sdk must not be in a release: ' + foreign.join(', '));
+  if (icon.readUInt32BE(16) !== 140 || icon.readUInt32BE(20) !== 140) throw new Error('the car’s Apps menu shows the icon pixel for pixel, so it has to be 140 x 140, not ' + icon.readUInt32BE(16) + ' x ' + icon.readUInt32BE(20));
   if (icon.length > 128 * 1024) throw new Error('the Store takes icons up to 128 KB, this one has ' + icon.length + ' bytes');
 
   const catalog = { schema: 2, components: [{
