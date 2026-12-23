@@ -37,16 +37,20 @@ const GEAR = { x: 1190, y: 660, w: 260, h: 60 };             // BMW's gear and d
 const MESSAGE = { x: 640, y: 606, w: 540, h: 114 };          // where BMW puts its messages
 const TURN = { x: 1365 + (90 - 404) * LEAN, y: 90, w: 366, h: 150 };       // the card continues the line of the right panel
 const TX = (dx) => Math.round(TURN.x + dx);
+const LANES = { x: 1365 + (245 - 404) * LEAN, y: 245, w: 366, h: 68 };       // under the turn card, on the same line
 const REV = { x: 1412, u: 57 };                              // zero, and pixels per 1,000 revs
+const CARD = { x: 646, y: 554 };                             // the card a new song opens; what is wrong with the car stands on it too
+const NOTE = { x: 1480, y: 698, w: 166 };                    // and once that has closed, here: the free place on the foot line
+const SUM = { gap: 48, y: 306 };                             // the drive in three numbers
 const ART = [336, 228], COVER = { big: [0, 0, 226, 226], card: [230, 0, 104, 104], foot: [230, 108, 54, 54] };
 
 /* when each group comes after the light has begun (ms). The others come when they would after any start, counted from the first of these */
-const LATER = { glass: 2050, sign: 2400, cruise: 2400, main: 2450, fuel: 2550, range: 2700, oil: 2700, water: 2850, foot: 2700, trip: 2700, mileage: 2900, outside: 3000, flake: 3550, ready: 3550, scene: 3500, veil: 3500, quiet: 3700, hint: 3700, card: 3700, turn: 3700 };
+const LATER = { glass: 2050, sign: 2400, cruise: 2400, main: 2450, fuel: 2550, range: 2700, oil: 2700, water: 2850, foot: 2700, trip: 2700, mileage: 2900, outside: 3000, note: 3000, flake: 3550, ready: 3550, scene: 3500, veil: 3500, quiet: 3700, hint: 3700, card: 3700, notice: 3700, turn: 3700, lanes: 3700, sum: 3700 };
 const LEAD = 200;                                            // ms between handing the light over and its first glimmer: by then the cluster has all of it
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const of = (c) => c.map((v) => Math.round(v / 255 * 1e4) / 1e4);
-const C = { ink: rgb('#f4f7fa'), soft: rgb('#c6cfd9'), dim: rgb('#93a0b0'), ice: rgb('#9ad4ff'), amber: rgb('#ffb020'), red: rgb('#ff5648'), green: rgb('#3ddc84'), white: [1, 1, 1], print: rgb('#15191e'), exit: rgb('#1c7a47'), frost: rgb('#eaf6ff'), copper: of(COLORS.COPPER), alarm: of(COLORS.AMBER) };
+const C = { ink: rgb('#f4f7fa'), soft: rgb('#c6cfd9'), dim: rgb('#93a0b0'), ice: rgb('#9ad4ff'), amber: rgb('#ffb020'), red: rgb('#ff5648'), green: rgb('#3ddc84'), white: [1, 1, 1], print: rgb('#15191e'), exit: rgb('#1c7a47'), frost: rgb('#eaf6ff'), grey: rgb('#8b97a6'), copper: of(COLORS.COPPER), alarm: of(COLORS.AMBER) };
 const r4 = (v) => Math.round(v * 1e4) / 1e4, fine = (v) => Number(v.toPrecision(7));
 /* a fade that waits first, in straight pieces: a third of the keys the service would make of it */
 const bend = (k, wait) => { const a = k[0][1], b = k[k.length - 1][1], ms = k[k.length - 1][0] - wait, K = [[0, a]]; for (let i = 0; i <= 10; i++) K.push([wait + Math.round(ms * i / 10), r4(a + (b - a) * inOut(i / 10))]); return K; };
@@ -76,7 +80,7 @@ class Theme {
     this.ready = false; this.quarantine = ''; this.missing = ''; this.live = false; this.hostWhy = ''; this.refused = 0; this.dark = false; this.panel = ''; this.panels = 0;
     this.litAt = null; this.trouble = '';                       // since when the cluster is lit, and what the service holds against an app after the cluster went dark
     this.hosted = ''; this.spot = MAP; this.mapper = { at: 0, there: true }; this.map = null; this.mapAt = -1e9; this.message = false; this.messageAt = 0; this.hole = false;
-    this.last = { n: null, fast: false, three: false, over: false, rpm: 0, near: 0, fill: -1, dx: 0 }; this.V = null; this.e = new Fade(0); this.open = false;
+    this.last = { n: null, fast: false, three: false, over: false, rpm: 0, near: 0, fill: -1, dx: 0 }; this.V = null; this.e = new Fade(0); this.open = false; this.up = new Fade(0); this.loud = false; this.beat = false;
     this.play = null; this.warm = null; this.states = new Map(); this.there = 0; this.onAt = 0; this.left = false; this.gearAt = 0; this.kept = null;      // play: the light, { name: 'in' or 'out', at: when it began, 0 while it waits }
     const cr = this.cr = new ClusterRender(o.app, o.socket);
     cr.on('ready', () => {
@@ -147,12 +151,15 @@ class Theme {
   flag(l, on) { on = !!on; if (l.on === on) return; l.on = on; this.see(l); }
   see(l) { const on = this.shown && (l.warm === true || (l.on && (!l.group || l.group.vis))); if (on === l.vis) return; l.vis = on; this.cr.set(l.ref, { visible: on }); }
 
+  /* a line that says something new comes softly, while its group stays as it is */
+  appear(l) { const g = l.group; if (g.busy || g.goal === 0 || !this.V) return; l.soft = mono() + 200; this.recolor(l, [[0, 0], [180, r4(g.fade.b)]], 'linear'); }
   tint(l, color) {
     if (same(l.color, color)) return;
-    l.color = color; const g = l.group;
+    l.color = color; const g = l.group; if (l.soft) this.steady(l);
     if (g.busy) this.recolor(l, this.rest(g), 'linear'); else this.cr.textStyle(l.ref, { color: color.concat(r4(g.fade.b)) });
   }
   recolor(l, keys, interp) { l.anim = this.cr.animate(l.ref, { property: 'uniform', name: 'u_color', keys: keys.map((k) => [k[0], r4(l.color[0] * k[1]), r4(l.color[1] * k[1]), r4(l.color[2] * k[1]), k[1]]), interp, anim: l.anim }); }
+  steady(l) { l.soft = 0; if (l.group.busy) return; this.cr.textStyle(l.ref, { color: l.color.concat(r4(l.group.fade.b)) }); if (l.anim) { this.cr.stop(l.ref, l.anim); l.anim = 0; } }
   /* what is left of a group's running fade */
   rest(g) {
     const f = g.fade, now = mono(), left = Math.max(10, f.t + f.ms - now), keys = [];
@@ -205,10 +212,10 @@ class Theme {
     this.backs = [0, 1].map(() => cr.asset({ target: 'panel', format: 'rgba8', w: behind.W, h: behind.H, sampling: 'bilinear' })); this.backs.forEach((ref) => cr.pixels(ref, null, Buffer.alloc(behind.W * behind.H * 4)));      // a layer waits until all its pictures are there
     this.back = { picture: null, made: null, on: false }; this.cover(null, false);
 
-    D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]); D('mix', [0]);
+    D('grow', [0]); D('live', [1]); D('over', [0]); D('rpm', [0]); D('lim', [13]); D('engine', of(COLORS.SILVER)); D('road', C.copper); D('pause', [0]); D('song', [-1]); D('near', [0]); D('mix', [0]); D('next', [0]);
     const g = (n, after, o) => this.group(n, after, o);
     g('back', 0); g('veil', 1375, { rest: 1 }); g('glass', 0); g('main', 1500); g('sign', 1500); g('range', 1500); g('fuel', 1500); g('cruise', 1500); g('oil', 1500); g('water', 1500); g('outside', 1500); g('mileage', 1500); g('flake', 1500); g('ready', 1500);
-    g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 }); g('light', 0);
+    g('foot', 1500); g('card', 1500); g('trip', 1500); g('scene', 1500); g('quiet', 1500); g('hint', 1500); g('turn', 1800, { slide: -14 }); g('lanes', 1800, { slide: -12 }); g('note', 1500); g('notice', 1500, { slide: 24 }); g('sum', 0); g('light', 0);
     const G = this.G, Y = 595, F = 698, UP = 9;              // baselines of the values: in the panels, on the foot line. UP: beside an icon, with no word over it
 
     // black behind everything, and the map's window with soft sides
@@ -223,9 +230,13 @@ class Theme {
       phone: E(G.quiet, S.CALL, [634, 195, 172, 172], { z: 5, time: true, on: false, cell: 'phone84', u: { u_rad: [84], u_out: [84], u_ring: [0] } }),
       title: T(G.quiet, 't48', [873, 250, 460], C.ink, { z: 5 }), sub: T(G.quiet, 'a32', [873, 296, 460], C.dim, { z: 5 }),
       bar: E(G.quiet, S.BAR, [873, 338, 440, 4], { z: 5, u: { u_t: [1, 1, 1, 0.2], u_f: C.copper.concat(1) }, links: { u_fill: 'song' } }),
-      at: T(G.quiet, 'n25', [873, 378, 160], C.dim, { z: 5, max: 10 }), left: T(G.quiet, 'n25', [1153, 378, 160], C.dim, { z: 5, max: 10, align: 'right' })
+      times: T(G.quiet, 'n25', [873, 378, 460], C.dim, { z: 5, max: 48 })
     };
     this.hint = T(G.hint, 'a27', [660, 520, 600], C.dim, { z: 5, align: 'center' });
+
+    // switched off after a drive: the map or the music steps back, and three numbers stand in the middle
+    this.dusk = E(G.sum, S.DARK, MAP, { z: 4, u: { u_c: C.copper, u_col: [0, 1, 1, 0] } });
+    this.sum = T(G.sum, 'n60', [460, SUM.y, 1000], C.ink, { z: 6, max: 128 });
 
     // the two panels
     E(G.glass, S.PANEL, [0, 404, 585, 260], { z: 8, u: { u_x: [555], u_side: [-1] }, links: { u_c: 'road', u_grow: 'grow' } });
@@ -234,31 +245,33 @@ class Theme {
     // left: speed, cruise control's over the unit both count in, and the limit. Below them how far the fuel goes and how much of it the car takes
     this.number = T(G.main, 'speed', [14, 522, 320], C.ink, { z: 12, align: 'right', max: 4, px: 320, py: 112 });
     this.unit = T(G.main, 't27', [347, 522, 90], C.dim, { z: 12, max: 8 });
-    this.sign = E(G.sign, S.SIGN, [415, 427, 82, 82], { z: 12, cell: 'limit', u: { u_us: [1] } });
-    this.limit = T(G.sign, 'us38', [396, 495, 120], C.print, { z: 13, align: 'center', max: 4, px: 60, py: 85 });
-    this.range = E(G.range, S.MARK, [108, Y - 54, 174, 69], { z: 12, cell: 'range', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
-    this.rangeN = T(G.range, 'n33', [162, Y - UP, 130], C.ink, { z: 12, max: 8 });
-    E(G.fuel, S.MARK, [292, Y - 54, 160, 69], { z: 12, cell: '', u: { u_ci: C.dim, u_cf: C.ink, u_line: [2, 154, 3], u_rule: [1, 1, 1, 0.2], u_fill: [0] } });
-    this.fuelN = T(G.fuel, 'n33', [293, Y - UP, 178], C.ink, { z: 12, max: 8 });
-    this.cruise = E(G.cruise, S.MARK, [343, 423, 46, 46], { z: 12, cell: 'set', u: { u_ci: C.green, u_cf: C.green, u_line: [0, 0, 0], u_rule: [0, 0, 0, 0], u_fill: [0] } });
-    this.cruiseN = T(G.cruise, 'n33', [347, 491, 70], C.green, { z: 12, max: 4 });
+    this.sign = E(G.sign, S.SIGN, [415, 427, 82, 132], { z: 12, cell: 'limit', px: 41, py: 41, u: { u_us: [1] }, links: { u_next: 'next' } });
+    this.limit = T(G.sign, 'us38', [396, 543, 120], C.print, { z: 13, max: 48, px: 60, py: 37 });      // both signs' numbers: the line is the lower one's
+    this.range = T(G.range, 'n33', [108, Y - UP, 200], C.ink, { z: 12, max: 96 });
+    this.fuel = T(G.fuel, 'n33', [292, Y - UP, 180], C.ink, { z: 12, max: 24 });
+    this.cruise = T(G.cruise, 'n33', [343, 491, 80], C.green, { z: 12, max: 12 });
 
     // right: revs, and the two temperatures that decide how many of them are free
     E(G.glass, S.REVS, [1392, 432, 470, 106], { z: 12, links: { u_rpm: 'rpm', u_lim: 'lim', u_over: 'over', u_live: 'live', u_grow: 'grow' } });
     E(G.glass, S.SCALE, [1437, 416, 392, 30], { z: 12, cell: 'revs', links: { u_rpm: 'rpm', u_lim: 'lim', u_live: 'live', u_grow: 'grow' } });
-    this.flake = T(G.flake, 'n33', [1680, 498, 40], C.frost, { z: 13, max: 2 }); this.write(this.flake, this.L.icon('flake'));
+    this.flake = T(G.flake, 'b25', [1593, 498, 200], C.frost, { z: 13, max: 12, align: 'center' });
     this.word = T(G.ready, 'n37', [1522, 498, 200], C.green, { z: 13, align: 'center', max: 8 });
     const heat = (group, x, cell) => ({ mark: E(group, S.HEAT, [x - 4, 549, 176, 67], { z: 12, cell, u: { u_c: C.ink, u_i: C.soft, u_z: [0.4, 1, 0.4], u_at: [0.5] } }), num: T(group, 'n37', [x + 54, Y - 7, 160], C.ink, { z: 12, max: 8 }) });
     this.oil = heat(G.oil, 1480, 'oil'); this.water = heat(G.water, 1662, 'water');
 
-    // foot line: outside, mileage, time. The mileage has its icon and its line in the lettering, and the time its line: the service has no layer left for them
-    this.outside = E(G.outside, S.MARK, [108, F - 54, 174, 69], { z: 14, cell: 'outside', u: { u_ci: C.soft, u_cf: C.ink, u_line: [4, 166, 2.4], u_rule: [1, 1, 1, 0.3], u_fill: [0] } });
-    this.outsideN = T(G.outside, 'n33', [162, F - UP, 160], C.ink, { z: 14, max: 8 });
+    // foot line: outside, mileage, time. Their icons and lines are lettering, as in the left panel: one layer for each of them
+    this.outside = T(G.outside, 'n33', [108, F - UP, 190], C.ink, { z: 14, max: 16 });
     this.mileage = T(G.mileage, 'n33', [292, F - UP, 300], C.ink, { z: 14, max: 12 });
     this.date = T(G.main, 't22', [1662, F - 34, 200], C.dim, { z: 14, max: 16 }); this.time = T(G.main, 'n33', [1661, F, 170], C.ink, { z: 14, max: 8 });
     // no map: what the trip computer counts
-    E(G.trip, S.TRIP, [648, F - 53, 340, 67], { z: 14, cell: 'trip' });
-    this.trip = [0, 1].map((i) => T(G.trip, 'n33', [649 + 180 * i, F, 178], C.ink, { z: 14, max: 10 }));
+    this.trip = T(G.trip, 'n33', [648, F, 360], C.ink, { z: 14, max: 64 });
+    // what is wrong with the car, or open: small on the foot line, a line under it. And before that on a card, once
+    const car = (group, r, h, u, z) => E(group, S.CAR, r, { z, cell: 'car' + h, u: Object.assign({ u_body: A.cells['body' + h], u_i: C.soft, u_c: C.amber, u_d: C.ink, u_l: C.white, u_line: [0, 0, 0, 0], u_wheel: [0, 0, 0, 0], u_door: [0, 0, 0, 0], u_lid: [0, 0], u_beat: [1] }, u) });
+    this.note = { car: car(G.note, [1474, 624, 176, 96], 60, { u_at: [NOTE.x + 27 - 1474, 672 - 624, 0.6, 1], u_line: [NOTE.x - 1474, NOTE.y + 11 - 624, NOTE.w, 0.3] }, 14), num: T(G.note, 'n33', [NOTE.x + 62, NOTE.y - UP, 120], C.amber, { z: 14, max: 8 }) };
+    this.notice = {
+      car: car(G.notice, [CARD.x + 160 - 68, CARD.y - 5, 136, 168], 122, { u_at: [68, 84, 1.22, 0] }, 17),
+      hot: T(G.notice, 'n38', [CARD.x + 40, CARD.y + 127, 440], C.amber, { z: 16, max: 48 }), calm: T(G.notice, 'n38', [CARD.x + 40, CARD.y + 127, 440], C.soft, { z: 16, max: 64 })
+    };
     // the song on the foot line ...
     this.foot = {
       cover: E(G.foot, S.COVER, [646, 650, 54, 54], { z: 14, cover: COVER.foot, u: { u_rad: [5] }, links: { u_pause: 'pause' } }),
@@ -280,12 +293,12 @@ class Theme {
     // the next turn
     E(G.turn, S.CARD, [1205, 45, 512, 240], { z: 10, u: { u_g: [TURN.x - 1205, 45, TURN.w, TURN.h] }, links: { u_c: 'engine', u_near: 'near' } });
     this.next = {
-      arrow: T(G.turn, 'n44', [TX(72) - 40, 182, 80], C.ink, { z: 11, max: 2 }), dist: T(G.turn, 'n44', [TX(120), 138, 240], C.ink, { z: 11, max: 10 }),
+      arrow: T(G.turn, 'n44', [TX(72) - 40, 182, TX(120) - TX(72) + 280], C.ink, { z: 11, max: 24 }),      // and how far it is
       plate: E(G.turn, S.PLATE, [TX(121), 150, 100, 28], { z: 11, on: false, u: { u_c: C.exit } }), exit: T(G.turn, 'exit', [TX(129), 172, 180], C.white, { z: 11, on: false, max: 12 }),
-      road: T(G.turn, 't27', [TX(121), 174, 280], C.soft, { z: 11 }), flag: T(G.turn, 'n33', [TX(68), 228, 40], C.ink, { z: 11, max: 2 }),
-      at: T(G.turn, 'n27', [TX(97), 225, 130], C.ink, { z: 11, max: 8 }), left: T(G.turn, 't24', [Math.round(TURN.x + TURN.w + TURN.h * LEAN - 32) - 260, 225, 260], C.dim, { z: 11, align: 'right', max: 28 })
+      road: T(G.turn, 't27', [TX(121), 174, 280], C.soft, { z: 11 }), at: T(G.turn, 'n27', [TX(68), 225, 160], C.ink, { z: 11, max: 16 }), left: T(G.turn, 't24', [Math.round(TURN.x + TURN.w + TURN.h * LEAN - 32) - 260, 225, 260], C.dim, { z: 11, align: 'right', max: 28 })
     };
-    this.write(this.next.flag, this.L.icon('flag'));
+    // and the lanes for it, with the turn after that one
+    this.lanes = { glass: E(G.lanes, S.CARD, [1262, 200, 482, 158], { z: 10, u: { u_g: [LANES.x - 1262, 45, LANES.w, LANES.h], u_near: [-1] }, links: { u_c: 'engine' } }), ways: T(G.lanes, 'n33', [Math.round(LANES.x), LANES.y + 43, 380], C.ink, { z: 11, max: 192 }) };
 
     // the light of getting in and leaving, over everything. Nothing of it is drawn at any other time. While it is there the phone's map is asked to take less of the line
     this.lamp = E(G.light, S.LIGHT, light.IN.box, { z: 20, others: 15, cell: 'word', u: { u_soft: A.cells.wordsoft, u_c: C.copper, u_line: [0, 0, 622, 0], u_beam: [0, 1, 5, 0], u_ray: [0, 0, 0, 0], u_glow: [1, 0, 0, 1] } });
@@ -302,7 +315,7 @@ class Theme {
       const short = this.hiddenAt !== null && now - this.hiddenAt < 20000 && !(seated && this.left), grand = !!seated && !short;      // back after a moment: no start-up show
       this.onAt = now; this.left = false; this.play = grand ? { name: 'in', at: 0 } : null;
       Object.keys(this.G).forEach((k) => { const g = this.G[k]; g.fade.jump(g.rest); g.goal = g.rest; g.vis = g.rest > 0; this.settle(g); });
-      this.morph(0, true); this.map = null; this.mapAt = -1e9; this.glide.stop(); this.near.stop();
+      this.morph(0, true); this.lift(false, true); this.loud = false; this.map = null; this.mapAt = -1e9; this.glide.stop(); this.near.stop();
       this.quick = short; this.bootAt = short ? -1e9 : now; this.V = null;
       const d = this.D.grow, r = this.D.rpm; d.b = [short ? 1 : 0]; this.fix(d); r.b = [short ? this.last.rpm : 0]; this.fix(r); this.glide.from(r.b[0]);
       if (grand) { const l = this.D.live; l.b = [1]; this.fix(l); this.sweepTill = Infinity; this.gear(0); this.warmUp(now); } else { this.sweepTill = 0; if (!short) this.boot(now); this.gear(1); }
@@ -374,7 +387,7 @@ class Theme {
       if (now - this.onAt < 12000) return false;
       const off = (names, ms, wait) => names.forEach((n) => this.fade(this.G[n], 0, ms, wait));
       this.dim(); this.left = true; this.bootAt = -1e9; this.quick = false; this.shine(now, 'out', 60);
-      off(['main', 'sign', 'range', 'fuel', 'cruise', 'oil', 'water', 'flake', 'ready'], 550, 110); off(['foot', 'card', 'trip', 'outside', 'mileage', 'hint', 'turn'], 500, 60); off(['glass'], 320, 560); this.gear(0, 60, 500);
+      off(['main', 'sign', 'range', 'fuel', 'cruise', 'oil', 'water', 'flake', 'ready'], 550, 110); off(['foot', 'card', 'trip', 'outside', 'mileage', 'hint', 'turn', 'lanes', 'note', 'notice', 'sum'], 500, 60); off(['glass'], 320, 560); this.gear(0, 60, 500);
     }
     this.tick(now); return this.play !== null;
   }
@@ -426,19 +439,20 @@ class Theme {
     // left panel
     this.write(this.unit, L.put('t27', us.speed ? 'mph' : 'km/h'));
     if (V.limit) {
-      const three = !V.limit.us && V.limit.n > 99, x = V.limit.us ? 456 : 459; this.uniform(this.sign, 'u_us', [V.limit.us ? 1 : 0]); this.place(this.sign, x - 41, 427);
-      const base = V.limit.us ? 495 : 480; this.place(this.limit, x - 60, base - 112); if (base !== this.limitBase) { this.limitBase = base; this.cr.set(this.limit.ref, { py: 468 - base + 112 }); }
-      this.write(this.limit, L.put(V.limit.us ? 'us38' : three ? 'eu29' : 'eu35', V.limit.n));
+      const eu = !V.limit.us, x = eu ? 459 : 456, far = V.next !== null && V.next !== undefined ? V.next : this.D.next.b[0] || this.D.next.ms ? this.last.next : null;      // the next one's number stays until its plate has gone
+      this.uniform(this.sign, 'u_us', [eu ? 0 : 1]); this.place(this.sign, x - 41, 427); this.place(this.limit, x - 60, 543 - 112); this.last.next = far;
+      const put = (n, set) => [60, set, L.put(set, n), 'center']; this.write(this.limit, L.line([put(V.limit.n, !eu ? 'us38' : V.limit.n > 99 ? 'eu29' : 'eu35'), far === null ? null : put(far, !eu ? 'us24' : far > 99 ? 'eu16' : 'eu20')]));
+      this.turn('next', [V.next === null || V.next === undefined ? 0 : 1], this.G.sign.vis ? 300 : 0);
     }
     this.fade(G.sign, V.limit ? 0.95 : 0, 400);
     if (V.range) {
-      const c = V.range.low ? C.amber : null, unit = V.range.num.length > 3 ? '' : u('distance', 'n33', 'mi', 'km');      // a thousand kilometers leave no room for it
-      this.write(this.rangeN, L.put('n33', V.range.num) + unit); this.tint(this.rangeN, c || C.ink);
-      this.uniform(this.range, 'u_ci', c || C.soft); this.uniform(this.range, 'u_cf', c || C.ink); this.uniform(this.range, 'u_fill', [V.range.fill === null ? 0 : Math.round(V.range.fill * 332) / 2]);
+      const unit = V.range.num.length > 3 ? '' : u('distance', 'n33', 'mi', 'km'), n = V.range.fill === null ? 0 : Math.round(V.range.fill * 166); let full = '';      // a thousand kilometers leave no room for the unit
+      for (let i = 0; i < 8; i++) if (n >> i & 1) full += L.icon('fill' + i);
+      this.write(this.range, L.line([[0, 'n33', L.icon('pump')], [54, 'n33', L.put('n33', V.range.num) + unit], [0, 'n33', L.icon('ruletank')], [4, 'n33', full]])); this.tint(this.range, V.range.low ? C.amber : C.ink);
     }
     this.fade(G.range, V.range ? 1 : 0, 500);
-    if (V.fuel) this.write(this.fuelN, L.put('n33', V.fuel) + u('fuel', 'n33', 'mpg', 'l/100 km')); this.fade(G.fuel, V.fuel ? 1 : 0, 500);
-    if (V.cruise) { const c = V.cruise.on ? C.green : C.dim; this.write(this.cruiseN, L.put(V.cruise.num[0] !== '1' && V.cruise.num.length > 2 ? 'n27' : 'n33', V.cruise.num)); this.tint(this.cruiseN, c); this.uniform(this.cruise, 'u_ci', c); }
+    if (V.fuel) this.write(this.fuel, L.line([[0, 'n33', L.icon('ruleuse')], [1, 'n33', L.put('n33', V.fuel) + u('fuel', 'n33', 'mpg', 'l/100 km')]])); this.fade(G.fuel, V.fuel ? 1 : 0, 500);
+    if (V.cruise) { const set = V.cruise.num[0] !== '1' && V.cruise.num.length > 2 ? 'n27' : 'n33'; this.write(this.cruise, L.line([[0, set, L.icon('set')], [4, set, L.put(set, V.cruise.num)]])); this.tint(this.cruise, V.cruise.on ? C.green : C.dim); }
     this.fade(G.cruise, V.cruise ? 1 : 0, 300);
 
     // right panel
@@ -449,24 +463,25 @@ class Theme {
     this.turn('live', [V.off && !this.sweepTill ? 0.4 : 1], 400); if (V.word) { this.write(this.word, L.put('n37', V.word)); this.tint(this.word, V.word === 'OFF' ? C.soft : C.green); } this.fade(G.ready, V.word ? 1 : 0, 400); this.frost(V);
 
     // foot line
-    if (V.outside) {
-      const icy = V.outside.icy, c = icy ? C.ice : null; this.write(this.outsideN, L.put('n33', V.outside.num) + u('temp', 'n33', '°F', '°C')); this.tint(this.outsideN, c || C.ink);
-      this.uniform(this.outside, 'u_cell', this.o.atlas.cells[icy ? 'icy' : 'outside']); this.uniform(this.outside, 'u_ci', c || C.soft); this.uniform(this.outside, 'u_rule', icy ? C.ice.concat(1) : [1, 1, 1, 0.3]);
-    }
+    if (V.outside) { const icy = V.outside.icy; this.write(this.outside, L.icon(icy ? 'ruleice' : 'ruleout') + L.icon(icy ? 'icy' : 'outside') + L.put('n33', V.outside.num) + u('temp', 'n33', '°F', '°C')); this.tint(this.outside, icy ? C.ice : C.ink); }
     this.fade(G.outside, V.outside ? 1 : 0, 500);
     if (V.mileage) this.write(this.mileage, L.icon(V.mileage.length > 6 ? 'rule258' : 'rule226') + L.icon('road') + L.put('n33', V.mileage) + u('distance', 'n33', 'mi', 'km')); this.fade(G.mileage, V.mileage ? 1 : 0, 500);
     this.write(this.date, L.put('t22', V.date)); this.write(this.time, L.icon('rule166') + L.put('n33', V.time));
     if (V.message !== this.message) { this.message = V.message; this.messageAt = now; if (!V.message) { this.cr.cutout('panel', null, 1); this.hole = false; } }
     if (V.message && !this.hole && now - this.messageAt > 280) { this.hole = true; this.cr.cutout('panel', MESSAGE, 1); }
-    const who = V.call || V.song, foot = !!(V.map && who && !V.message), quiet = !!(!V.map && who), card = foot && V.card;
+    const who = V.call || V.song, foot = !!(V.map && who && !V.message && !V.notice), music = !!(!V.map && who), quiet = music && !V.sum, card = foot && V.card;
     this.fade(G.foot, foot ? 1 : 0, moving ? 825 : 350, moving && V.map ? 275 : 0); this.fade(G.quiet, quiet ? 1 : 0, moving ? 550 : 350, late);
-    this.backdrop(quiet && !V.call, moving ? 550 : 700, late);
-    this.fade(G.trip, !V.map && !V.message ? 1 : 0, moving ? 550 : 350, late);
+    this.backdrop(music && !V.call, moving ? 550 : 700, late);
+    this.fade(G.trip, !V.map && !V.message && !V.notice && !V.sum ? 1 : 0, moving ? 550 : 350, late);
     if (V.hint) { this.write(this.hint, L.put('a27', V.hint)); this.tint(this.hint, this.back.on ? C.soft : C.dim); } this.fade(G.hint, V.hint ? 1 : 0, 550, late);
-    if (G.trip.goal) { const units = [u('distance', 'n33', 'mi', 'km'), L.unit('n33', 'min')]; V.trip.forEach((s, i) => this.write(this.trip[i], L.put('n33', s) + units[i])); }
-    this.fade(G.card, card ? 1 : 0, 420); this.morph(card ? 1 : 0, false); if (who) this.song(V, foot, quiet);
+    if (G.trip.goal) { const units = [u('distance', 'n33', 'mi', 'km'), L.unit('n33', 'min')]; const p = []; V.trip.forEach((s, i) => p.push([180 * i, 'n33', L.icon(i ? 'timeword' : 'tripword') + L.icon('ruletrip')], [1 + 180 * i, 'n33', L.put('n33', s) + units[i]])); this.write(this.trip, L.line(p)); }
+    // the card belongs to the song, or to what is wrong with the car. Then the song leaves as it is, and is small again when it comes back
+    if (!V.notice) this.morph(card ? 1 : 0, false); else if (this.open && G.foot.goal === 0 && !G.foot.busy) this.morph(0, true);
+    if (V.notice) this.tell(V); this.lift(V.notice ? 'notice' : card, false); this.fade(G.card, card || V.notice ? 1 : 0, 420); this.fade(G.notice, V.notice ? 1 : 0, 420);
+    if (V.sign) this.mark(V.sign); this.fade(G.note, V.sign && !V.notice ? 1 : 0, 350);
+    if (who) this.song(V, foot, quiet); if (V.sum) this.drive(V.sum, us); this.fade(G.sum, V.sum ? 1 : 0, 500);
 
-    if (V.turn) this.route(V.turn); this.fade(G.turn, V.turn ? 1 : 0, 350);
+    if (V.turn) this.route(V.turn); this.fade(G.turn, V.turn ? 1 : 0, 350); this.fade(G.lanes, V.turn && (V.turn.lanes || V.turn.then) ? 1 : 0, 350);
     this.V = V; this.quick = false;
   }
 
@@ -477,9 +492,11 @@ class Theme {
     this.tint(w.num, c || C.ink); this.uniform(w.mark, 'u_c', c || C.ink); this.uniform(w.mark, 'u_i', c || C.soft); this.uniform(w.mark, 'u_z', [0, 1, 2].map((i) => (i === v.part ? 1 : 0.4))); this.uniform(w.mark, 'u_at', [Math.round(v.p * 308) / 308]);
   }
 
-  /* one snowflake in the middle of the frosted part, while the engine runs: OFF and READY stand in its place */
+  /* one snowflake in the middle of the frosted part, while the engine runs, and how many minutes it will be there, if there is
+   * room for them. OFF and READY stand in its place */
   frost(V) {
-    const cold = V.free < 13;
+    const cold = V.free < 13, L = this.L, min = V.minutes && 13 - V.free >= 4 ? L.skip(8) + L.put('b25', V.minutes) + L.unit('b25', 'min') : '';
+    if (cold) this.write(this.flake, L.icon('flake') + min);
     if (cold) { const dx = Math.round(REV.u * (Math.min(V.free / 2, 6) - 3) / 2); if (dx !== this.last.dx) { this.move(this.flake, 'translate', [[0, this.last.dx, 0, 0], [this.V ? 900 : 10, dx, 0, 0]]); this.last.dx = dx; } }
     this.fade(this.G.flake, !cold || this.last.over || V.off ? 0 : 1, this.last.over ? 180 : 600);
   }
@@ -494,16 +511,19 @@ class Theme {
   /* song, station or call, in the places that show it */
   song(V, foot, quiet) {
     const L = this.L, call = V.call, s = V.song, plays = !!call || s.playing, bar = !call && s.len > 0;
-    let title = call ? call.title : s.title, sub = call ? call.sub : s.artist;
+    let title = call ? call.title : s.title, sub = call ? call.sub : s.artist; const loud = !call && V.volume !== null && V.volume !== undefined;
     if (!L.can('t29', title)) { title = L.can('t29', sub) ? sub : call ? 'Phone call' : s.radio ? 'Radio' : 'Music'; if (title === sub) sub = ''; }
-    const fill = bar ? clamp(s.at / s.len, 0, 1) : -1; if (fill < 0 !== this.last.fill < 0 || Math.abs(fill - this.last.fill) * 528 >= 0.4) { this.last.fill = fill; this.turn('song', [fill], 0); }
+    const fill = loud ? V.volume / 100 || -1 : bar ? clamp(s.at / s.len, 0, 1) : -1, began = loud !== this.loud; this.loud = loud;
+    if (fill < 0 !== this.last.fill < 0 || Math.abs(fill - this.last.fill) * 528 >= 0.4) { this.turn('song', [fill], fill < 0 || this.last.fill < 0 || !this.V ? 0 : began ? 220 : loud ? 120 : 0, !began); this.last.fill = fill; }
     this.turn('pause', [plays ? 0 : 1], this.V ? 150 : 0);
-    const ink = plays ? C.ink : C.soft, line = call ? C.green.concat(0.9) : [1, 1, 1, 0.2], copper = C.copper.concat(plays ? 1 : 0.55);
-    const lines = (w, a, b, room, ring) => {
-      this.write(w.title, L.fit(a, title, room).s); this.write(w.sub, L.fit(b, sub, room).s); this.tint(w.title, ink); this.uniform(w.bar, 'u_f', copper); this.uniform(w.phone, 'u_ring', [ring && call && call.ring ? 1 : 0]);
+    const ink = plays ? C.ink : C.soft, line = call ? C.green.concat(0.9) : [1, 1, 1, 0.2], copper = loud ? C.ink.concat(1) : C.copper.concat(plays ? 1 : 0.55);
+    // while somebody turns the volume, it stands where the artist does, and the line under the song is its level
+    const level = (font, set) => L.icon('speaker' + font + (V.volume === 0 ? 0 : V.volume > 33 ? 2 : 1)) + L.put(set, V.volume);
+    const lines = (w, a, b, room, ring, v) => {
+      this.write(w.title, L.fit(a, title, room).s); this.write(w.sub, loud && v ? level(v[0], v[1]) : L.fit(b, sub, room).s); if (v) { this.tint(w.sub, loud ? C.ink : C.dim); if (began) this.appear(w.sub); } this.tint(w.title, ink); this.uniform(w.bar, 'u_f', copper); this.uniform(w.phone, 'u_ring', [ring && call && call.ring ? 1 : 0]);
     };
     if (foot) {
-      lines(this.foot, 't29', 'a24', 459, true); lines(this.card, 't35', 'a27', 321, true); this.uniform(this.foot.bar, 'u_t', line);
+      lines(this.foot, 't29', 'a24', 459, true, ['T4', 'v25']); lines(this.card, 't35', 'a27', 321, true, ['T3', 'v28']); this.uniform(this.foot.bar, 'u_t', line);
       const small = !this.open, K = this.card, F = this.foot;
       this.flag(F.cover, small && !call); this.flag(F.phone, small && call); this.flag(F.title, small); this.flag(F.sub, small); this.flag(F.bar, small);
       this.flag(K.cover, !small && !call); this.flag(K.phone, !small && call); this.flag(K.title, !small); this.flag(K.sub, !small); this.flag(K.bar, !small && !call);
@@ -511,10 +531,10 @@ class Theme {
     if (quiet) {
       const Q = this.quiet, narrow = !!V.turn, room = narrow ? 390 : 440, d = bar ? 0 : 22; lines(Q, 't48', 'a32', room, false);
       const w = bar ? room : Math.min(room, Math.max(L.fit('t48', title, room).w, L.fit('a32', call ? 'Incoming call' : sub, room).w)), x = Math.round((narrow ? 940 : 960) - (266 + w) / 2), tx = x + 266;
-      this.place(Q.cover, x, 168); this.place(Q.phone, x + 27, 195); this.place(Q.title, tx, 250 + d - Q.title.base); this.place(Q.sub, tx, 296 + d - Q.sub.base); this.place(Q.bar, tx, 338, w, 4); this.place(Q.at, tx, 378 - Q.at.base); this.place(Q.left, tx + Math.round(w) - 160, 378 - Q.left.base);
-      this.flag(Q.cover, !call); this.flag(Q.phone, call); this.flag(Q.bar, bar); this.flag(Q.at, bar); this.flag(Q.left, bar);
-      [Q.sub, Q.at, Q.left].forEach((l) => this.tint(l, this.back.on ? C.soft : C.dim));      // lighter where the cover is behind them
-      if (bar) { this.write(Q.at, L.put('n25', mmss(s.at))); this.write(Q.left, L.put('n25', '-' + mmss(s.len - s.at))); }
+      this.place(Q.cover, x, 168); this.place(Q.phone, x + 27, 195); this.place(Q.title, tx, 250 + d - Q.title.base); this.place(Q.sub, tx, 296 + d - Q.sub.base); this.place(Q.bar, tx, bar ? 338 : 346, bar ? w : Math.max(w, 260), 4); this.place(Q.times, tx, (bar ? 378 : 390) - Q.times.base);
+      this.flag(Q.cover, !call); this.flag(Q.phone, call); this.flag(Q.bar, bar || loud); this.flag(Q.times, bar || loud);
+      const grey = this.back.on ? C.soft : C.dim; this.tint(Q.sub, grey); this.tint(Q.times, loud ? C.ink : grey); if (began) this.appear(Q.times);      // lighter where the cover is behind them
+      if (loud) this.write(Q.times, level('N', 'n33')); else if (bar) this.write(Q.times, L.line([[0, 'n25', L.put('n25', mmss(s.at))], [Math.round(w), 'n25', L.put('n25', '-' + mmss(s.len - s.at)), 'right']]));
     }
   }
 
@@ -532,25 +552,75 @@ class Theme {
 
   /* the song line grows into the card, or shrinks back */
   morph(v, now) {
-    if (now) { this.e.jump(v); this.open = v > 0; Object.keys(this.card).forEach((k) => { const l = this.card[k]; this.still(l, 'translate'); this.still(l, 'scale'); if (k !== 'glass') this.flag(l, false); }); return; }
+    if (now) { this.e.jump(v); this.open = v > 0; Object.keys(this.card).forEach((k) => { const l = this.card[k]; if (k === 'glass') return; this.still(l, 'translate'); this.still(l, 'scale'); this.flag(l, false); }); return; }
     const k = this.e.to(v, 420); if (!k) return;
     if (v > 0) this.open = true;                             // from here on song() shows the card's parts in place of the small ones
     if (k.keys) Object.keys(this.card).forEach((n) => {
-      const l = this.card[n]; this.move(l, 'translate', k.keys.map((x) => [x[0], r4(l.to[0] * x[1]), r4(l.to[1] * x[1]), 0]));
+      const l = this.card[n]; if (n === 'glass') return; this.move(l, 'translate', k.keys.map((x) => [x[0], r4(l.to[0] * x[1]), r4(l.to[1] * x[1]), 0]));
       if (l.small) this.move(l, 'scale', k.keys.map((x) => [x[0], r4(l.small[0] + (1 - l.small[0]) * x[1]), r4(l.small[1] + (1 - l.small[1]) * x[1]), 1]));
     });
   }
 
+  /* the card's glass: it comes up with the song, or a little way with what is wrong with the car */
+  lift(on, now) {
+    const g = this.card.glass; if (now) { this.up.jump(0); this.last.what = false; this.still(g, 'translate'); return; }
+    if (on === 'notice' && !this.G.card.vis && this.up.b === 0) this.up.jump(0.75);
+    const k = this.up.to(on ? 1 : this.last.what ? 0.75 : 0, 420); if (on) this.last.what = on === 'notice'; if (k && k.keys) this.move(g, 'translate', k.keys.map((x) => [x[0], 0, r4(g.to[1] * x[1]), 0]));
+    if (!on && !this.G.card.vis && this.up.b !== 0 && this.up.done()) { this.up.jump(0); this.last.what = false; this.still(g, 'translate'); }
+  }
+
+  /* what is wrong with the car, on the card: the tire that is low between the other three, or what is open */
+  tell(V) {
+    const N = this.notice, L = this.L, t = V.notice === 'tire' ? V.sign.tire : null, c = t && t.bad ? C.red : C.amber, K = CARD.x + 40, x = CARD.x + (t ? 160 : 120), D = V.sign.doors; let hot = [], calm = [];
+    this.uniform(this.card.glass, 'u_c', c); this.place(N.car, x - 68, CARD.y - 5 - (!t && D.indexOf('trunk') >= 0 ? 6 : 0)); this.shape(N.car, t, t ? [] : D, c, C.amber); this.tint(N.hot, c); this.tint(N.calm, t ? C.soft : C.ink);
+    if (t) {
+      t.all.forEach((v, i) => { const low = i === t.i, set = (low ? 'q29' : 'p29') + (i < 2 ? 'up' : ''); (low ? hot : calm).push([x + (i % 2 ? 42 : -40) - K, set, L.put(set, v), i % 2 ? 'left' : 'right']); });
+      hot.push([CARD.x + 268 - K, 'n38', L.put('n38', t.gap) + L.unit('n38', t.unit + ' low')]); calm.push([CARD.x + 269 - K, 's26', L.icon('should') + L.put('s26', t.want)]);
+    } else calm = [[CARD.x + 226 - K, 'n38', L.icon('open' + (D.some((d) => d.length === 2) ? 'door' : D[0]))]];
+    this.write(N.hot, L.line(hot)); this.write(N.calm, L.line(calm));
+  }
+  /* the same, small on the foot line. Driving with something open makes it pulse */
+  mark(o) {
+    const l = this.note.car, t = o.tire, L = this.L, c = t && t.bad ? C.red : C.amber, line = o.go ? C.amber : t ? c : C.white;
+    this.shape(l, t, o.doors, c, o.go ? C.amber : C.ink); this.uniform(l, 'u_at', [NOTE.x + 27 - 1474, 672 - 624 - (o.doors.indexOf('trunk') < 0 ? 0 : 4), 0.6, 1]); this.uniform(l, 'u_i', o.doors.length ? C.grey : C.soft); this.uniform(l, 'u_l', line); this.uniform(l, 'u_line', [NOTE.x - 1474, NOTE.y + 11 - 624, NOTE.w, line === C.white ? 0.3 : 1]);
+    this.write(this.note.num, t ? L.put('n33', t.num) + L.unit('n33', t.unit) : ''); this.tint(this.note.num, c);
+    if (o.go === this.beat) return; this.beat = o.go;
+    if (!o.go) this.still(l, 'u_beat'); else { const K = []; for (let i = 0; i <= 12; i++) K.push([Math.round(i * 1260 / 12), r4(0.72 + 0.28 * Math.cos(i * Math.PI / 6))]); l.moves.u_beat = this.cr.animate(l.ref, { property: 'uniform', name: 'u_beat', keys: K, interp: 'linear', loop: true, anim: l.moves.u_beat }); }
+  }
+  shape(l, tire, open, c, d) {
+    const is = (k) => (open.indexOf(k) >= 0 ? 1 : 0);
+    this.uniform(l, 'u_wheel', [0, 1, 2, 3].map((i) => (tire && tire.i === i ? 1 : 0))); this.uniform(l, 'u_door', ['FL', 'FR', 'RL', 'RR'].map(is)); this.uniform(l, 'u_lid', ['trunk', 'hood'].map(is)); this.uniform(l, 'u_c', c); this.uniform(l, 'u_d', d);
+  }
+
+  /* the drive in three numbers; two of them if nobody can say what it took */
+  drive(o, us) {
+    const L = this.L, w = us.fuel && us.distance ? 256 : 290, all = [['road', o.far, us.distance ? 'mi' : 'km'], ['clock', o.time, o.hours ? 'h' : 'min']]; if (o.use) all.push(['pump', o.use, us.fuel ? 'mpg' : 'l/100 km']);
+    const x = Math.round(960 - (all.length * w + (all.length - 1) * SUM.gap) / 2), p = []; this.uniform(this.dusk, 'u_col', [x, w, w + SUM.gap, all.length]);
+    all.forEach((v, i) => { const X = x + i * (w + SUM.gap) - 460; p.push([X - 4, 'n60', L.icon('big' + v[0])], [X - 2, 'n60', L.put('n60', v[1]) + L.unit('n60', v[2])]); }); this.write(this.sum, L.line(p));
+  }
+
   /* the next turn */
   route(t) {
-    const N = this.next, L = this.L, exit = t.exit ? L.put('exit', 'EXIT ' + t.exit) : '', w = exit ? L.width('exit', exit) + 16 : 0, rx = TX(121) + (exit ? w + 10 : 0);
-    this.write(N.arrow, L.icon(t.icon)); this.write(N.dist, L.put('n44', t.dist) + (t.dist ? L.unit('n44', t.unit) : ''));
+    this.ways(t); const N = this.next, L = this.L, exit = t.exit ? L.put('exit', 'EXIT ' + t.exit) : '', w = exit ? L.width('exit', exit) + 16 : 0, rx = TX(121) + (exit ? w + 10 : 0);
+    this.write(N.arrow, L.line([[0, 'n44', L.icon(t.icon)], [TX(120) - TX(72) + 40, 'n44', L.put('n44', t.dist) + (t.dist ? L.unit('n44', t.unit) : '')]]));
     this.write(N.exit, exit); if (exit) this.place(N.plate, TX(121), 150, w, 28); this.flag(N.plate, exit); this.flag(N.exit, exit);
     this.place(N.road, rx, 174 - N.road.base); this.write(N.road, L.fit('t27', t.road, Math.round(TURN.x + TURN.w + 12) - rx).s);
-    this.write(N.at, L.put('n27', t.at)); this.write(N.left, L.put('t24', t.left)); this.flag(N.flag, t.at || t.left); this.flag(N.at, t.at);
+    this.write(N.at, t.at || t.left ? L.line([[0, 'n27', L.icon('flag')], [TX(97) - TX(68), 'n27', L.put('n27', t.at)]]) : ''); this.write(N.left, L.put('t24', t.left));
     const near = Math.round(t.near * 1000) / 1000, was = this.last.near;
     if (near === was) return; this.last.near = near;
     if (near < was - 0.2 || !this.G.turn.vis) { const d = this.D.near; this.near.from(near); d.b = [near]; this.fix(d); } else this.near.to(near);       // a new turn starts empty at once
+  }
+
+  /* the lanes of the road there, those to be in bright, and the turn that follows right after. Without the first the card is shorter */
+  ways(t) {
+    const W = this.lanes, L = this.L, n = t.lanes ? t.lanes.length : 0, w = n ? LANES.w : 176, p = []; if (!n && !t.then) return;
+    const step = n > 1 ? Math.min(54, Math.floor(((t.then ? 246 : 336) - 62) / (n - 1))) : 54;
+    (t.lanes || []).forEach((l, i) => {                      // two ways of one lane stand side by side, not over each other
+      const x = 62 + i * step, bend = l.ways.filter((k) => k !== 'straight')[0], s = l.ways.length === 2 && l.ways.indexOf('straight') >= 0 ? (/L$/.test(bend) ? 1 : -1) : 0;
+      l.ways.map((k) => [x + s * (k === 'straight' ? 8 : 1), 'n33', L.icon('lane' + k + (k === l.take ? '' : 'dim'))]).sort((a, b) => a[0] - b[0]).forEach((q) => p.push(q)); if (i < n - 1) p.push([x + Math.round(step / 2), 'n33', L.icon('lanes')]);
+    });
+    if (t.then) p.push([w - 42, 'n33', L.icon('then'), 'right'], [w - 36, 'n33', L.icon('then' + t.then)]);
+    this.uniform(W.glass, 'u_g', [LANES.x - 1262, 45, w, LANES.h]); this.write(W.ways, L.line(p));
   }
 
   /* the song's cover in its three sizes; a drawn tile for songs and stations without one, and nothing behind them */
@@ -575,6 +645,7 @@ class Theme {
     Object.keys(this.G).forEach((k) => { const g = this.G[k]; if (g.due && now >= g.due) this.reveal(g); });
     Object.keys(this.G).forEach((k) => { const g = this.G[k]; if (g.busy && g.fade.done()) this.settle(g); });
     Object.keys(this.D).forEach((k) => { const d = this.D[k]; if (d.ms > 0 && now >= d.t + d.ms) this.fix(d); });
+    this.all.forEach((l) => { if (l.soft && now >= l.soft) this.steady(l); });
     if (this.sweepTill && now >= this.sweepTill) { this.sweepTill = 0; this.glide.from(0); this.glide.to(this.last.rpm); }
     if (this.open && this.e.b === 0 && this.e.done()) this.open = false;                          // shrunk: the small line takes over again
   }

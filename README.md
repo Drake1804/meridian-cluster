@@ -4,7 +4,9 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 ![Seventeen seconds with Meridian: a line of light rises, parts and becomes the edges of the panels, the numbers and the map come, a short drive, and the light closes again](docs/welcome.webp)
 
-It welcomes you when you get in, and says goodbye when you leave.
+It welcomes you when you get in, and says goodbye when you leave. When you switch the car off, it shows the drive in numbers: how far, how long and, when it can be told, the fuel use.
+
+Some things show only when they matter: a tire that loses air, an open door, the volume while you turn it, the lanes before a turn, the next speed limit, the minutes until the engine is warm.
 
 ![Meridian with a route](docs/meridian.jpg)
 
@@ -35,7 +37,7 @@ The branch `main` works as a source too. The car then builds the app itself, whi
 | Cluster renderer | connected | Install or update Maps on cluster in the Store |
 | Phone map | on the cluster, in full size | Set Map view (step 2), connect the phone, or start a route once. If the map is there but small, the line says what to do. Most often it is the restart in step 5 |
 | Speed, revs | both have numbers | Without a speed the theme stays off |
-| From the car | 12 of 12 kinds of values | The next line names the missing ones |
+| From the car | 17 of 17 kinds of values | The next line names the missing ones |
 | Not seen yet | nothing is missing | Their places on the cluster stay empty |
 | Song, turn, call | what is on right now | |
 
@@ -85,7 +87,7 @@ Then open http://localhost:8078. The buttons choose drives, events, modes and se
 node bench/test.js
 ```
 
-Runs every check: all settings, the app's own page, a phone that comes and goes, its map in every size, calls, lost signals, crashes, another theme. It takes about twenty minutes. A word after it picks the checks whose name has that word.
+Runs every check: all settings, the app's own page, a phone that comes and goes, its map in every size, calls, tires, doors, lost signals, crashes, another theme. It takes about 25 minutes. A word after it picks the checks whose name has that word. The top of the file says how to split it over several copies.
 
 ```bash
 node bench/drive.js 20
@@ -160,6 +162,7 @@ node tools/publish.js --dry-run
 
 - It only listens. It never sends anything to the car's control units.
 - BMW's warnings come first: the foot line opens for them.
+- A warning about a tire or a door shows only what the car itself sends. BMW's own warning comes first and still counts.
 - A value that does not come leaves its place empty. Nothing is guessed, with one exception: a car that is switched off and sends no speed shows 0.
 - The phone's map is never stretched. A small picture gets a small window.
 - Switched off, Meridian comes onto the cluster only when somebody has just got in, once, and never while the cluster is dark. It leaves when the car says that nobody is in it, when the cluster goes dark, or after half an hour.

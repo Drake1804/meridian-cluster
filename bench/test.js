@@ -1,10 +1,11 @@
 'use strict';
 /* test.js - takes the app through everything a drive can bring and checks what the driver would read.
  *
- *   node bench/test.js              all of it, about ten minutes, on a bench of its own (port 8079)
+ *   node bench/test.js              all of it, about 25 minutes, on a bench of its own (port 8079)
  *   node bench/test.js titles stop  only the checks with these words in their names
  *
- * BENCH_PORT=<number> in front: a second bench beside the first, from a copy of this folder, because both build into dist/ */
+ * BENCH_PORT=<number> in front: a second bench beside the first, from a copy of this folder, because both build into dist/
+ * BENCH_PART=2/4 in front: only every fourth check, from the second on. Four copies with four ports do it all in a quarter of the time */
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -19,6 +20,7 @@ const { Feed } = require('../apps/meridian_cluster/feed');
 const { backdrop, W: BW, H: BH } = require('../apps/meridian_cluster/backdrop');
 const jpeg = require('../apps/meridian_cluster/jpeg');
 const { Media } = require('../apps/meridian_cluster/media');
+const { Model } = require('../apps/meridian_cluster/model');
 
 const PORT = Number(process.env.BENCH_PORT) || 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
@@ -367,7 +369,7 @@ test('off: the theme stays until the driver has left', async () => {
 });
 test('off: music goes on, and the engine starts again', async () => {
   const M = { kmh: 0, rpm: 0, map: false, phone: false, guided: false, turn: null }; await still(M); await reads({ 'big.title': 'Paper Lanterns', 'on.back': true, ready: 'READY' }, 8000);
-  await still(Object.assign({ condition: 5 }, M)); await reads(Object.assign({ 'big.title': 'Paper Lanterns', 'on.back': true }, PARKED)); await still(Object.assign({}, M, { rpm: 650 })); await reads({ ready: null, 'dial.live': 1, 'big.title': 'Paper Lanterns' });
+  await still(Object.assign({ condition: 5 }, M)); await reads(Object.assign({ 'big.title': 'Paper Lanterns', 'on.back': true }, PARKED), 13000);      // the drive in numbers comes first await still(Object.assign({}, M, { rpm: 650 })); await reads({ ready: null, 'dial.live': 1, 'big.title': 'Paper Lanterns' });
 });
 test('off: its units fall asleep one after the other', async () => {
   const asleep = [[I.v2, 'statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 }], [I.cds, 'statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 65535 }], [I.cds, 'statusEngineTemperature', { temperatureEngineDrive: 255, temperatureEngineOilDrive: 255 }], [I.env, 'ExteriorTemperature', { temperatureExterior: 255 }],
@@ -394,6 +396,81 @@ test('off: a car that never says that it was left', async () => {
   const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }), on = (what, is) => { if (f.resting() !== is) throw new Error(what + ': ' + (is ? 'should stay' : 'should have left')); };
   f.put('kmh', 0); f.state(10); on('on', false); f.state(12); on('just off', true); f.state(5); f.off.at -= 1700000; f.off.wall -= 1700000; on('28 minutes', true); f.state(null); on('no word', true);
   f.off.at -= 200000; on('half an hour', false); f.off.at += 200000; f.off.wall -= 40000000; on('the head unit slept', false); if (!f.isOff()) throw new Error('it is still off'); f.state(8); if (f.isOff() || f.off) throw new Error('it is on');
+});
+
+/* ---------- tires, doors, volume, lanes, the next limit, minutes until warm, the drive in three numbers ---------- */
+const LOW = [2.42, 2.14, 2.7, 2.72], ALONE_ = { map: false, phone: false, guided: false, turn: null }, STANDS = { kmh: 0, rpm: 700, gear: 'P' }, GOOD = { 'on.note': null, 'on.notice': null, sign: null, low: null, gap: null, calm: null };
+const quiet = (f) => new Feed(Object.assign({ log: { info() {} }, signals: {}, cruise: { known: () => null, learned() {} } }, f)), is = (what, got, should) => { if (JSON.stringify(got) !== JSON.stringify(should)) throw new Error(what + ': ' + JSON.stringify(got) + ', should be ' + JSON.stringify(should)); };
+test('tires: one is low', async () => {
+  await still({ tires: LOW }); await stays('no word before it is sure', (s) => !fits(s, GOOD).length, 2500);
+  await reads({ 'on.notice': true, low: ['31', 'amber'], gap: ['4 psi low', 'amber'], calm: ['35 39 40 Should be 35', 'soft'], 'foot.title': null, 'on.note': null, arrow: '<turnR>' });      // the small sign waits while the card says it
+  await reads({ 'on.notice': null, low: null, calm: null, sign: ['31 psi', 'amber'], 'foot.title': ['Paper Lanterns', 'ink'] }, 9000); await stays('the small sign', (s) => s.sign === '31 psi' && !s.on.notice, 2000);
+  await still({ tires: [2.42, 1.8, 2.7, 2.72] }); await reads({ 'on.notice': true, low: ['26', 'red'], gap: ['9 psi low', 'red'] }, 4000); await reads({ 'on.notice': null, sign: ['26 psi', 'red'] }, 9000);
+  await still({}); await reads(Object.assign({}, DRIVE, GOOD), 9000);
+});
+test('tires: in bar, and over the music', async () => {
+  await set(METRIC); await still(Object.assign({ tires: [2.4, 2.4, 2.7, 2.3] }, ALONE_)); await reads({ low: ['2.3', 'amber'], gap: '0.4 bar low', calm: '2.4 2.4 2.7 Should be 2.7' }, 9000); await reads({ 'on.notice': null, 'big.title': 'Paper Lanterns', sign: '2.3 bar' }, 9000);
+});
+test('tires: a little is missing, or nobody says', async () => {
+  await still({ tires: [2.25, 2.4, 2.7, 2.7] }); await stays('no word about it', (s) => !fits(s, GOOD).length, 5500); await still({ tires: [null, null, null, null] }); await stays('no word', (s) => !fits(s, GOOD).length, 5500);
+  await still({ tires: [2.4, 2.14, null, 2.7] }); await reads({ low: '31', calm: '35 39 Should be 35' }, 6000);
+});
+test('doors: open while it stands, and while it drives', async () => {
+  await still(Object.assign({ open: ['FL'] }, STANDS)); await reads({ 'on.note': true, sign: null, 'on.notice': null }); await stays('no card at a standstill', (s) => !s.on.notice && s.on.note, 2000); await still(STANDS); await reads(GOOD);
+  await still({ open: ['trunk'], gear: 'D3' }); await reads({ 'on.notice': true, calm: ['Tailgate open', 'ink'], low: null, 'on.note': null }); await reads({ 'on.notice': null, 'on.note': true, 'foot.title': 'Paper Lanterns' }, 8000);
+  await still({ open: ['trunk', 'RL'] }); await reads({ calm: 'Door open' }); await still({}); await reads(GOOD, 2000); await still({ open: ['hood'] }); await reads({ calm: 'Hood open' }); await still({}); await reads(DRIVE);
+});
+test('doors: a low tire and an open door', async () => {
+  await still(Object.assign({ open: ['RR'], tires: LOW }, STANDS)); await reads({ 'on.notice': true, low: '31', 'on.note': null }); await still({ open: ['RR'], tires: LOW }); await reads({ calm: 'Door open', low: null }, 9000); await still({});
+});
+test('volume: while somebody turns it', async () => {
+  await still({ volume: 20 }); await app({ restart: true }); await reads(DRIVE, 9000); await stays('how loud it is at the start is no news', (s) => s['foot.sub'] === 'Mira Holt', 1500); await car({ go: { volume: 21 } }); await reads({ 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['<speaker1>21', 'ink'] }, 900);
+  await car({ go: { volume: 62 } }); await reads({ 'foot.sub': '<speaker2>62' }, 900); await reads({ 'foot.sub': ['Mira Holt', 'dim'] }, 3800); await car({ go: { volume: 0 } }); await reads({ 'foot.sub': '<speaker0>0' }, 900);
+  await still(Object.assign({ volume: 30 }, ALONE_)); await reads({ 'big.title': 'Paper Lanterns', 'big.left': /^[-−]/ }, 9000); await car({ go: { volume: 31 } }); await reads({ 'big.volume': ['<speaker1>31', 'ink'], 'big.sub': 'Mira Holt', 'big.at': null }, 900); await reads({ 'big.volume': null, 'big.left': /^[-−]/ }, 4000);
+});
+const lane = (w, take) => ({ ways: w.split('+'), take: take || '' }), turn = (o) => ({ turn: Object.assign({ type: 'right', road: 'Harbor Ave', exit: '', big: false, d: 200 }, o) });
+test('lanes: which one, and what comes right after', async () => {
+  await still(turn({ lanes: [lane('left'), lane('straight'), lane('straight+right', 'right'), lane('right', 'right')], then: { type: 'left', gap: 90 } })); await reads({ 'on.lanes': true, lanes: 'turnL | straight | straight TURNR | TURNR', then: 'turnL' });
+  await still(turn({ lanes: [lane('left'), lane('right', 'right')] })); await reads({ lanes: 'turnL | TURNR', then: null }); await still(turn({ then: { type: 'right', gap: 90 } })); await reads({ lanes: null, then: 'turnR', 'on.lanes': true });
+  await still(turn({ lanes: [lane('straight'), lane('right', 'right')], d: 1200 })); await reads({ 'on.lanes': null, lanes: null, arrow: '<turnR>' }); await still(turn({ type: 'exit', exit: '14B', big: true, lanes: [lane('straight'), lane('slightRight', 'slightRight')], d: 1200 })); await reads({ lanes: 'straight | SLIGHTR' });
+  await still({}); await reads(Object.assign({ 'on.lanes': null, lanes: null, then: null }, DRIVE));
+});
+test('lanes: eight of them have room', async () => {
+  const L = ['left', 'left', 'straight', 'straight', 'straight'].map((w) => lane(w)).concat([lane('straight+right', 'right'), lane('right', 'right'), lane('right', 'right')]);
+  await still(turn({ lanes: L })); let s = await reads({ lanes: /^turnL \| turnL \| .*TURNR$/ }); if (s.cut) throw new Error('cut: ' + s.cut); await still(turn({ lanes: L, then: { type: 'left', gap: 90 } })); s = await reads({ then: 'turnL', lanes: /TURNR/ }); if (s.cut) throw new Error('cut: ' + s.cut);
+});
+test('next limit: once two signs have shown its unit', async () => {
+  await app({ restart: true }); await reads(DRIVE, 9000); await still({ limit: 30, next: 45 }); await stays('nobody knows the unit yet', (s) => s.next === undefined, 2500); await still({ limit: 45 }); await reads({ limit: '45' }); await wait(3600); await still({ limit: 30 }); await wait(3600);
+  await still({ limit: 30, next: 45 }); await reads({ limit: '30', next: '45' }, 4000); await car({ go: { limit: 45 } }); await reads({ limit: '45', next: null }, 3000); await still({ limit: 30, next: 25 }); await reads({ next: '25' }, 4000); await stays('the sign ahead', (s) => s.next === '25', 3000); await still({ limit: 25, next: 0 }); await reads({ limit: '25', next: null }, 3000);
+});
+test('next limit: a class that comes before its sign misleads nobody', () => {
+  const f = quiet(), at = (us, sign, cls, t) => { f.car.limit = { value: sign, us }; f.class_.n = cls; f.classes(t); };
+  at(true, 35, 55, 0); at(true, 55, 55, 900); is('in a hurry', f.classUs, null); at(true, 55, 55, 4000); is('one sign', f.classUs, null); at(true, 40, 40, 5000); at(true, 40, 40, 9000); is('two signs', f.classUs, true); is('45 ahead', f.ahead(45), { value: 45, us: true });
+  at(true, 35, 55, 10000); at(true, 35, 55, 14000); is('they disagree', f.classUs, null); is('no number then', f.ahead(45), null);
+  const g = quiet(); [[50, 50, 0], [50, 50, 4000], [80, 80, 5000], [80, 80, 9000]].forEach((x) => { g.car.limit = { value: x[0], us: false }; g.class_.n = x[1]; g.classes(x[2]); }); is('kilometers', g.classUs, false); is('100 ahead', g.ahead(100), { value: 100, us: false });
+});
+test('minutes until warm: they count down, and only when somebody can say', () => {
+  // an engine that nears 103 degrees, told in whole degrees, as the car does
+  const run = (tau, from) => { const m = { o: { feed: { car: { oil: null } } }, warm: { from: null, tau: null, min: null, at: 0 } }, said = []; for (let t = 0; t < 1500000; t += 1000) { const oil = HOT - (HOT - from) * Math.exp(-t / tau); if (oil >= 80) return { said, end: t }; m.o.feed.car.oil = Math.floor(oil); const v = Model.prototype.minutes.call(m, t); if (!said.length || said[said.length - 1].v !== v) said.push({ t, v }); } return { said, end: 1500000 }; }, HOT = 103;
+  [[500000, 5], [300000, 20], [700000, -10]].forEach((x) => { const r = run(x[0], x[1]), n = r.said.filter((p) => p.v !== null); is('silent for two minutes', r.said[0].v === null && n[0].t >= 120000, true);
+    n.forEach((p, i) => { const left = (r.end - p.t) / 60000; if (Math.abs(p.v - left) > Math.max(1, left * 0.2)) throw new Error(p.v + ' min said, ' + left.toFixed(1) + ' left'); if (i && p.v > n[i - 1].v) throw new Error('it went up to ' + p.v); }); is('the last', n[n.length - 1].v, 1); });
+});
+test('fuel of one drive: only when it can be told', () => {
+  const drive = (from, to, km) => { const f = quiet(); f.car.average = to[1]; f.car.way = to[0]; f.rough = 0.5 / (to[1] * 10); f.trip = { km, ms: 0, idle: 0, from: { way: from[0], liters: from[0] * from[1] / 100, km: 0 } }; return f.used(); };
+  is('reset for this drive', drive([0, 9.5], [12, 9.1], 12), { l: 9.1, sure: true }); is('long after a reset', drive([4000, 9.5], [4012, 9.5], 12), null); is('under a kilometer', drive([0, 9.5], [0, 9.1], 0.6), null); is('reset on the way', drive([400, 9.5], [3, 8], 12), null);
+  const u = drive([60, 10], [180, 9], 120); if (!u || Math.abs(u.l - 8.5) > 0.01) throw new Error('two readings: ' + JSON.stringify(u));
+});
+const OVER = { kmh: 0, rpm: 0, gear: 'P', condition: 5 };
+test('summary: how far and how long, for ten seconds', async () => {
+  await app({ restart: true }); await reads(DRIVE, 9000); await still({ kmh: 240 }); await wait(6500); await car({ go: OVER }); const s = await reads({ sum: /^0\.\d mi, 1 min$/, 'on.sum': true, dist: null, 'on.notice': null, ready: 'OFF' }, 3000); if (s.cut) throw new Error('cut: ' + s.cut);
+  await stays('the numbers', (x) => x.sum !== undefined, 7500); await reads({ sum: null, 'on.sum': null, dist: '400 ft', theme: true }, 4500); await still({ kmh: 0, rpm: 700, gear: 'P' }); await wait(700); await car({ go: OVER }); await stays('nothing new to say', (x) => x.sum === undefined, 2500); await still({}); await reads(DRIVE);
+});
+test('summary: with the fuel, over the music, in kilometers', async () => {
+  await still({ wayKm: 0, kmh: 0, gear: 'P' }); await app({ restart: true }); await reads({ theme: true, speed: '0' }, 9000); await still(Object.assign({ wayKm: 0, kmh: 245 }, ALONE_)); await wait(16500); await car({ go: { wayKm: 1 } }); await wait(1200); await car({ go: OVER });
+  let s = await reads({ sum: /^0\.[678] mi, 1 min, 24\.8 mpg$/, 'big.title': null, trip: null }, 3000); if (s.cut) throw new Error('cut: ' + s.cut); await set(METRIC); s = await reads({ sum: /^1\.\d km, 1 min, 9\.5 l\/100 km$/ }, 2500); if (s.cut) throw new Error('cut: ' + s.cut); await reads({ sum: null, 'big.title': 'Paper Lanterns' }, 12000);
+}, {});
+test('summary: getting out ends it', async () => {
+  await still({ kmh: 240 }); await wait(6000); await car({ go: OVER }); await reads({ sum: / mi, / }, 3000); await car({ go: { condition: 3 } }); await reads({ sum: null }, 1500); await reads(NOTHING, 6000); await still({}); await reads(DRIVE, 9000);
 });
 
 /* ---------- somebody gets in ---------- */
@@ -518,7 +595,7 @@ test('trouble: the app crashes', async () => { await app({ crash: true }); await
 const CARD = { dist: null, road: null, arrow: null, arrive: null, left: null, flag: null };
 const LACKS = {
   'vehicle.CDS': { oil: null, water: null, 'dial.live': 0.4, 'dial.lim': 13 }, 'vehicle.Vehicle2': NOTHING, EnvironmentalInformation: { outside: null }, VehicleCondition: {}, VehicleInformation: {}, KombiIF: { range: null, mileage: null, average: null }, 'drivingexcitement.FES': {}, ResetLogic: {}, FASuS: {}, 'dass.TrafficSignRecognition': {},
-  SignRecognitionFrontCamera: { limit: null, 'on.sign': null }, CheckControlMaster: {}, KombiInterface_2: {}, 'guiding.Guidance': CARD, GuidanceEventList: CARD, ProjectedModeGuiding: {}, CarPlayManager: (s) => true, HmiMediaState: (s) => true, MediaPlayer: (s) => true, ConnectivityAggregator: {}, VoiceCall: {} };
+  SignRecognitionFrontCamera: { limit: null, 'on.sign': null }, CheckControlMaster: {}, KombiInterface_2: {}, 'guiding.Guidance': CARD, GuidanceEventList: CARD, ProjectedModeGuiding: {}, CarPlayManager: (s) => true, HmiMediaState: (s) => true, MediaPlayer: (s) => true, ConnectivityAggregator: {}, VoiceCall: {}, TPMS: {}, DoorsWindowsRoofMirrors: {}, CommandControl: {} };
 Object.keys(spec.interfaces || spec.signals).forEach((iface) => {
   const key = Object.keys(LACKS).filter((k) => iface.endsWith(k))[0];
   test('missing: a car without ' + iface.split('.').pop(), async () => {
@@ -542,7 +619,8 @@ test('nonsense from the car, in every signal', async () => {
   server.stdout.on('data', () => {}); const over = (c) => { server.kill('SIGTERM'); setTimeout(() => process.exit(c), 1500); }; process.on('SIGINT', () => over(1));
   for (let i = 0; ; i++) { try { const s = await call('GET', '/scene'); if (s.app === 'running') break; } catch (e) { /* not up yet */ } if (i > 150) { console.log('the bench does not start'); return over(1); } await wait(200); }
   let failed = false; const base = {}; spec.settings.forEach((s) => { base[s.key] = s.default; });
-  for (const t of tests.filter((x) => !want.length || want.some((w) => x.name.toLowerCase().indexOf(w.toLowerCase()) >= 0))) {
+  const part = (process.env.BENCH_PART || '1/1').split('/').map(Number);
+  for (const t of tests.filter((x) => !want.length || want.some((w) => x.name.toLowerCase().indexOf(w.toLowerCase()) >= 0)).filter((x, i) => i % part[1] === part[0] - 1)) {
     const from = Date.now(); let why = '';
     try {
       if (failed) await app({ restart: true, gone: [], noScreens: false, panic: false }); failed = false;

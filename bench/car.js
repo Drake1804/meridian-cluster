@@ -16,9 +16,11 @@ const I = {
   fes: 'de.bmw.infotainment.drivingexcitement.FES', fasus: 'de.bmw.infotainment.fasus.FASuS', sign: 'de.bmw.environmentalmodel.SignRecognitionFrontCamera',
   tsr: 'de.bmw.dass.TrafficSignRecognition', cc: 'de.bmw.infotainment.checkcontrol.CheckControlMaster', cc2: 'de.bmw.infotainment.KombiInterface_2',
   guide: 'de.bmw.infotainment.navigation.guiding.Guidance', carplay: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', hmi: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState',
-  player: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', call: 'de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator', voice: 'de.bmw.infotainment.connectivity.telephony.VoiceCall'
+  player: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', call: 'de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator', voice: 'de.bmw.infotainment.connectivity.telephony.VoiceCall',
+  tpms: 'de.bmw.infotainment.vehicle.TPMS', doors: 'de.bmw.body.DoorsWindowsRoofMirrors', loud: 'org.genivi.am.commandinterface.CommandControl', lanes: 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding'
 };
 const MPH = 0.44704, MILE = 1609.344;
+const TIRE = ['FLH', 'FRH', 'RLH', 'RRH'], WANT = [2.4, 2.4, 2.7, 2.7], WAYS = { left: 'LEFT', right: 'RIGHT', straight: 'STRAIGHT_ON', slightLeft: 'SLIGHT_LEFT', slightRight: 'SLIGHT_RIGHT', uturn: 'UTURN_LEFT' };
 const EU = { 25: 40, 30: 50, 35: 60, 40: 60, 45: 70, 65: 110 };
 
 class Car {
@@ -27,7 +29,7 @@ class Car {
     const w = {}, ctx = vm.createContext({ window: w, Math, Float32Array, Uint8Array, Array, Object, String, Number, console, performance: { now: () => Date.now() } });
     ['map.js', 'sim.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(o.prototype, 'js', f), 'utf8'), ctx));
     this.w = w; this.map = new w.PhoneMap({ getContext: () => null }); this.sim = new w.Sim(this.map);
-    this.us = true; this.mode = 'COMFORT'; this.app = 'apple'; this.frozen = null; this.running = true; this.missing = {}; this.songId = 0;
+    this.us = true; this.mode = 'COMFORT'; this.app = 'apple'; this.frozen = null; this.running = true; this.missing = {}; this.songId = 0; this.own = { tires: WANT.slice(), open: [], volume: 14 };      // own: what the simulation does not have
     this.truth = {};
     this.scene('city');
     this.last = Date.now();
@@ -36,7 +38,9 @@ class Car {
   stop() { clearInterval(this.timer); }
 
   scene(name) { this.frozen = null; this.name = name; this.sim.reset(name); this.resend(); this.running = true; }
-  event(name) { if (name === 'song') this.sim.nextSong(); if (name === 'call') this.sim.ring(); if (name === 'warn') this.sim.warn(); if (name === 'pause') this.sim.playing = !this.sim.playing; }
+  event(name) { if (name === 'song') this.sim.nextSong(); if (name === 'call') this.sim.ring(); if (name === 'warn') this.sim.warn(); if (name === 'pause') this.sim.playing = !this.sim.playing;
+    const o = this.own; if (name === 'tire') o.tires = o.tires[1] < 2.3 ? WANT.slice() : [2.42, 2.14, 2.7, 2.72]; if (name === 'door') o.open = o.open.length ? [] : ['FL']; if (name === 'louder') o.volume = Math.min(100, o.volume + 1); if (name === 'softer') o.volume = Math.max(0, o.volume - 1); if (name === 'off') o.off = !o.off;
+  }
   hold(h) { Object.assign(this.sim.held, h); }
   still(t) { const id = this.sent.songId; this.frozen = Object.assign({}, STILL, t); this.resend(); this.sent.songId = id; }      // the head unit writes a cover once per song
   go(t) { if (this.frozen) Object.assign(this.frozen, t); }                      // from still to moving: only what is new goes to the app
@@ -54,13 +58,13 @@ class Car {
   look() {
     const s = this.sim, n = s.near || s.next(), L = this.map.route.legs, leg = this.map.at(s.s).leg, mph = (L[leg] || L[1]).mph;
     const left = (s.turns[5].s + 900 - s.s + s.len * 2) % s.len + 9200, song = s.radio ? this.w.RADIO : this.w.SONGS[s.song];
-    const guided = s.guided && !!n.turn;
-    return { us: this.us, s: s.s, v: s.v, kmh: s.v * 3.6, rpm: s.stopped ? 0 : s.rpm, oil: s.oil, water: s.water, out: s.outside, fuel: s.fuel, rangeKm: s.fuel * 440 * 1.609344, odoKm: 39137 + s.s / 1000,
+    const guided = s.guided && !!n.turn, o = this.own;
+    return Object.assign({ us: this.us, tires: o.tires, want: WANT, open: o.open, volume: o.volume, next: 0, wayKm: 412 + Math.floor(s.s / 1000), s: s.s, v: s.v, kmh: s.v * 3.6, rpm: s.stopped ? 0 : s.rpm, oil: s.oil, water: s.water, out: s.outside, fuel: s.fuel, rangeKm: s.fuel * 440 * 1.609344, odoKm: 39137 + s.s / 1000,
       eco: 24.8, limit: this.us ? mph : EU[mph], cruise: s.cruise ? (this.us ? s.cruise : Math.round(s.cruise * 1.609)) : 0, cruiseOn: true, phone: s.phone, map: s.phone, guided, app: this.app,
       gear: s.pos === 'P' ? 'P' : 'D' + s.gear, condition: this.name === 'cold' && s.since < 1.9 ? 8 : 10, mode: this.mode, blink: s.blink, belt: s.belt > 0,
       turn: guided ? { type: n.turn.type, road: n.turn.road, exit: n.turn.exit, big: n.turn.big, d: n.d } : null, leftM: left, leftS: left / 14.6,
       song: { title: song.title, artist: song.artist, len: song.len, art: song.art, at: s.songAt, radio: !!s.radio }, songNew: s.songNew || 0, playing: s.playing,
-      call: s.call ? { name: s.call.name, t: s.call.t } : null, message: !!s.message, free: !s.guided, near: guided ? n.d : 1e9, big: !!(n.turn && n.turn.big) };
+      call: s.call ? { name: s.call.name, t: s.call.t } : null, message: !!s.message, free: !s.guided, near: guided ? n.d : 1e9, big: !!(n.turn && n.turn.big) }, o.off ? { v: 0, kmh: 0, rpm: 0, condition: 5, gear: 'P' } : {});
   }
 
   /* sends a value if it changed and its time has come */
@@ -85,6 +89,13 @@ class Car {
     put('mode', 300, I.fes, 'statusFESVehicleDynamicSwitchHMI', { actualValueModeDrivingExperience: t.mode });
     const c = t.cruise, code = c ? ((c & 15) << 8) | (c >> 4) : 0;
     put('cruise', 200, I.fasus, 'displayDriverAssistenceSystemLongitudinalGuidance', { activeFunctionDriverAssistenceSystemLDM: c ? 'XCC_AKTIV' : 'KEINE_LAENGSDYNAMIKFUNKTION_AKTIV', displayXCC: c ? (t.cruiseOn === false ? 48 : 56) : 0, displayRequestSpeed: c ? (t.cruiseOn === false ? 6 : 10) : 0, valueRequestSpeed: code });
+    const raw = (bar) => (bar === null ? 65535 : r(t.us ? bar / 0.00689476 : bar * 10)), four = (name, a) => { const v = {}; TIRE.forEach((k, i) => { v[name + k] = raw(a[i]); }); return v; };
+    put('tires', 1000, I.tpms, 'statusTyrePressure', four('actualValuePressureTyre', t.tires)); put('want', 1000, I.tpms, 'statusTargetTyrePressure', four('targetPressureTyre', t.want));
+    const is = (k) => (t.open.indexOf(k) >= 0 ? 1 : 0); put('doors', 100, I.doors, 'CentralLockingSystemAndPanelStatus', { statusDoorSwitchDRD: is('FL'), statusDoorSwitchPSD: is('FR'), statusDoorSwitchDRDR: is('RL'), statusDoorSwitchPSDR: is('RR'), statusTailgate: is('trunk'), statusBonnet: is('hood'), statusTailgateWindow: 0 });
+    put('volume', 60, I.loud, 'volumeChanged', { sinkID: 1, volume: t.volume });
+    put('way', 1000, I.kombi, 'statusBordcomputerTravelData', { wayPassed: Math.floor(t.wayKm), rideDurationHours: 9, rideDurationMinutes: 12 });
+    const cls = (v) => (v ? r(v / 5) : 255); put('sign', 300, I.tsr, 'TrafficSignRecognition', { presentClassLimitSpeed: this.sent.limitV === undefined ? 255 : cls(t.limit) }); put('ahead', 300, I.fasus, 'statusNextSpeedLimitRecognition', { nextWithdrawalLimitSpeed: 255, nextClassLimitSpeed: cls(t.next) });
+    const row = t.phone && t.guided && t.turn && t.turn.lanes, dir = (w) => WAYS[w]; put('lanes', 100, I.lanes, 'currentLaneGuiding', { rows: row ? [{ lanes: row.map((l) => ({ directionToFollow: l.take ? dir(l.take) : 'NONE', directionsToFollow: l.take ? [dir(l.take)] : [], otherDirections: l.ways.filter((w) => w !== l.take).map(dir), isHighlighted: !!l.take, additionalLaneInfo: 'NONE' })), recommendedCarPositionLaneIndex: Math.max(0, row.findIndex((l) => l.take)), laneMarkers: [] }] : [] }, 'Main_Instance');
     const slot = (v) => ({ type: v ? 'SPEED_LIMIT' : 'SIGNAL_UNFILLED', value: v || 0, firstSupplementalType: 'NO_SUPPLEMENTAL_SIGN', timestampSec: v ? r(now / 1000) : 0, location: { x: 30 } });
     if (!this.missing.limit && this.sent.limitV !== t.limit) { this.sent.limitV = t.limit; this.feed(I.sign, 'TrafficSignRecognitionFrontCamera', { trafficSign: [slot(t.limit), slot(0)], trafficSignRecognition: { speedLimitUnit: t.us ? 'MPH' : 'KM_H' } }); }
     // the phone
@@ -130,12 +141,13 @@ class Car {
     if (n.raw) e = { [n.raw.kind]: Object.assign({}, base, n.raw.fields) };
     else if (n.type === 'exit' || n.type === 'ramp') e = { branch: Object.assign({}, base, { branchType: n.type === 'exit' ? 'HIGHWAY_OUT_RIGHT' : 'HIGHWAY_IN_RIGHT' }) };
     else e = { intersection: Object.assign({}, base, { direction: n.type === 'left' ? 'LEFT' : 'RIGHT' }) };
-    return { GuidanceEventListError: 'NO_ERROR', viewContent: [{ eventsInView: [e] }] };
+    const T = n.then, D = T ? d + T.gap : 0, next = T ? [{ intersection: { uid: 2, formattedDistance: us ? { distance: (D / MILE).toFixed(1), unit: 'MILE_US' } : { distance: String(Math.round(D / 50) * 50), unit: 'METER' }, distanceToDestination: Math.max(0, Math.round(t.leftM - D)), description: { elements: [{ text: T.road || 'Mill St' }] }, direction: WAYS[T.type] } }] : [];
+    return { GuidanceEventListError: 'NO_ERROR', viewContent: [{ eventsInView: [e].concat(next) }] };
   }
 }
 
 /* a still picture's starting point: an everyday drive */
-const STILL = { s: 1500, v: 12.5, kmh: 45, rpm: 1650, oil: 101, water: 95, out: 6, fuel: 0.71, rangeKm: 502, odoKm: 39137, eco: 24.8, limit: 30, cruise: 0, cruiseOn: true, phone: true, map: true, guided: true, app: 'apple',
+const STILL = { tires: WANT, want: WANT, open: [], volume: 14, next: 0, wayKm: 412, s: 1500, v: 12.5, kmh: 45, rpm: 1650, oil: 101, water: 95, out: 6, fuel: 0.71, rangeKm: 502, odoKm: 39137, eco: 24.8, limit: 30, cruise: 0, cruiseOn: true, phone: true, map: true, guided: true, app: 'apple',
   gear: 'D5', condition: 10, mode: 'COMFORT', blink: null, belt: false, turn: { type: 'right', road: 'Harbor Ave', exit: '', big: false, d: 128 }, leftM: 13360, leftS: 740,
   song: { title: 'Paper Lanterns', artist: 'Mira Holt', len: 214, art: 0, at: 71, radio: false }, songNew: 0, playing: true, call: null, message: false, free: false, near: 128, big: false };
 

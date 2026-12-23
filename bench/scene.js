@@ -345,7 +345,7 @@
       const kx = q[6] / q[2], ky = q[7] / q[3];
       cut.push([x0, y0, x1 - x0, y1 - y0, q[4] + (x0 - q[0] - dx) * kx, q[5] + (y0 - q[1]) * ky, (x1 - x0) * kx, (y1 - y0) * ky]);
     }
-    cut.width = pen;
+    cut.width = pen; cut.lost = out.reduce((m, q) => Math.max(m, -(q[0] + dx), q[0] + dx + q[2] - l.w, -q[1], q[1] + q[3] - l.h), 0);      // how much of a character does not fit into the layer
     return cut;
   };
 

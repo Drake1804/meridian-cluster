@@ -25,6 +25,9 @@ const ON = [7, 8, 10];                                       // the ignition is 
 const INSIDE = [12, 5], LEFT = [1, 2, 3];                    // being switched off, and off with somebody in the car. Then: nobody is in it
 const STAY = 1800000;                                        // half an hour: the car calls itself left after some minutes. This is for one that never says so
 const STAGE = { 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+const PSI = 0.0689476;                                       // one psi in bar
+const DOOR = { statusDoorSwitchDRD: 'FL', statusDoorSwitchPSD: 'FR', statusDoorSwitchDRDR: 'RL', statusDoorSwitchPSDR: 'RR' };
+const open = (x) => x === 1 || x === true || (typeof x === 'string' && /(^|_)(OFFEN|OPEN|GEOEFFNET)$/i.test(x) && !/(NICHT|NOT|KEINE?)_?(OFFEN|OPEN|GEOEFFNET)$/i.test(x));
 
 const read = {
   kmh: (v) => scaled(get(v, 'speedVehicleCentreOfGravity'), 0.015625, 65535),
@@ -72,6 +75,28 @@ const read = {
   ends: (v) => { const slots = get(v, 'trafficSign'); return Array.isArray(slots) && slots.some((s) => /WITHDRAWAL/.test(String(get(s, 'type')))); },
   /* the other source gives a class in steps of 5 and no unit */
   signClass: (v) => { const n = num(get(v, 'presentClassLimitSpeed')); return n === null || n < 4 || n > 26 ? null : n * 5; },
+  /* the limit after this one, as a class like that one, or null. A withdrawn limit comes first: it says what counts from there */
+  nextClass: (v) => { let n = null; ['nextWithdrawalLimitSpeed', 'nextClassLimitSpeed'].some((k) => { const x = num(get(v, k)); n = x === null || x < 4 || x > 26 || x % 1 ? null : x * 5; return n !== null; }); return n; },
+  /* the four tires in bar: front left, front right, rear left, rear right. The car counts in tenths, of a bar or, set to it, of a psi.
+   * All four are in the same unit, so the highest one tells which: a flat tire's 90 is no 9 bar. Numbers that fit neither mean nothing */
+  tires: (v, name) => {
+    const all = ['FLH', 'FRH', 'RLH', 'RRH'].map((k) => { const n = num(get(v, name + k)); return n === null || n < 5 || n >= 65535 ? null : n; }), top = Math.max.apply(null, all);
+    const unit = top >= 10 && top <= 60 ? 0.1 : top >= 150 && top <= 870 ? 0.1 * PSI : 0;
+    return unit ? all.map((n) => (n === null ? null : n * unit)) : null;
+  },
+  /* what stands open: FL, FR, RL, RR, trunk, hood. The doors' names are known, the other two are found by what they are called */
+  doors: (v) => {
+    if (v === null || typeof v !== 'object') return null; const out = {};
+    Object.keys(v).forEach((k) => {
+      if (!open(v[k])) return; if (DOOR[k]) out[DOOR[k]] = 1; else if (/lock|verrieg|sicher|scheibe|window|wiper|rollo|blind/i.test(k)) return;
+      else if (/heck|tailgate|trunk|kofferraum/i.test(k)) out.trunk = 1; else if (/haube|frontklappe|bonnet|hood/i.test(k)) out.hood = 1;
+    });
+    return ['FL', 'FR', 'RL', 'RR', 'trunk', 'hood'].filter((k) => out[k]);
+  },
+  /* the volume of the speakers in front, 0 to 100 */
+  volume: (v) => { const sink = get(v, 'sinkID'), n = num(get(v, 'volume')); return (sink !== undefined && num(sink) !== 1) || n === null || n < 0 || n > 100 ? null : Math.round(n); },
+  /* how far the trip computer has counted since its last reset, in whole km */
+  way: (v) => { const n = num(get(v, 'wayPassed')); return n === null || n < 0 || n >= 65535 ? null : n; },
   /* arrival, from the phone's route: seconds and meters, each may be missing */
   goal: (v) => {
     const s = num(get(v, 'travelTime')); let m = null;
@@ -84,9 +109,10 @@ const read = {
 class Feed {
   constructor(o) {
     this.o = o; this.log = o.log; this.subs = []; this.stopped = false; this.said = {}; this.lines = {};
-    this.car = { kmh: null, rpm: null, oil: null, water: null, outside: null, condition: null, stage: null, liters: null, rangeKm: null, mileage: null, average: null, sport: null, cruise: null, limit: null, goal: { s: null, m: null, at: 0 } };
-    this.at = { kmh: 0, rpm: 0 }; this.limitTill = 0;
-    this.trip = { km: 0, ms: 0, idle: 0 };
+    this.car = { kmh: null, rpm: null, oil: null, water: null, outside: null, condition: null, stage: null, liters: null, rangeKm: null, mileage: null, average: null, way: null, tires: null, wanted: null, doors: [], sport: null, cruise: null, limit: null, next: null, goal: { s: null, m: null, at: 0 } };
+    this.at = { kmh: 0, rpm: 0 }; this.limitTill = 0; this.next = { n: null, till: 0 }; this.class_ = { n: null, key: '', at: 0, done: false, sum: 0 }; this.classUs = null;      // classUs: whether the car's speed classes are mph, once the camera has shown it
+    this.trip = { km: 0, ms: 0, idle: 0, from: null }; this.rough = 0;      // from: the trip computer when this drive began. rough: how far its rounding can be off
+    this.volume = { n: null, at: -1e9 };                     // at: when somebody turned it
     this.messages = new Messages();
     this.steady = null; this.cruiseUs = null;                // cruise control's own unit, found out by comparing it with the speed
     this.modeSeen = null; this.modeAt = 0; this.ticked = 0;
@@ -121,8 +147,19 @@ class Feed {
     watch('outside', 'de.bmw.infrastructure.EnvironmentalInformation', '1', { ExteriorTemperature: (v) => this.put('outside', read.outside(v)) }, () => this.put('outside', null));
     watch('fuel', KOMBI, '1', {
       statusRangeTankStatus: (v) => { this.put('liters', read.liters(v)); this.put('rangeKm', read.rangeKm(v)); this.put('mileage', read.mileage(v)); },
-      statusBordcomputerAverage: (v) => this.put('average', read.average(v))
+      statusBordcomputerAverage: (v) => { this.put('average', read.average(v)); const n = num(get(v, 'consumptionAverage1BC1')); this.rough = n > 0 ? 0.5 / n : 0; }
     }, () => ['liters', 'rangeKm', 'mileage', 'average'].forEach((k) => this.put(k, null)), { pollMs: 10000 });
+    watch('trip computer', KOMBI, '1', { statusBordcomputerTravelData: (v) => {
+      const n = read.way(v); if (n !== null && c.way !== null && n < c.way) this.trip.from = { way: 0, liters: 0, km: Math.max(0, this.trip.km - n) };      // somebody, or the car itself, has reset it
+      this.put('way', n);
+    } }, () => this.put('way', null));
+    watch('tires', 'de.bmw.infotainment.vehicle.TPMS', '1', {
+      statusTyrePressure: (v) => { this.few('tires', v); this.put('tires', read.tires(v, 'actualValuePressureTyre')); }, statusTargetTyrePressure: (v) => { this.few('tires should be', v); this.put('wanted', read.tires(v, 'targetPressureTyre')); }
+    }, () => { this.put('tires', null); this.put('wanted', null); });
+    watch('doors', 'de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => { const d = read.doors(v); this.few('open', d); if (d) c.doors = d; } }, () => { c.doors = []; });
+    watch('volume', 'org.genivi.am.commandinterface.CommandControl', '1', { volumeChanged: (v) => {      // the first word is only how loud it is, nobody has turned anything
+      const n = read.volume(v), was = this.volume; if (n !== null && n !== was.n) this.volume = { n, at: was.n === null ? -1e9 : now() };
+    } }, () => { this.volume = { n: null, at: -1e9 }; });
     watch('gear', 'de.bmw.infrastructure.VehicleInformation', '1', { statusGearboxDrive: (v) => { c.stage = read.stage(v); } }, () => { c.stage = null; });
     watch('mode', 'de.bmw.infotainment.drivingexcitement.FES', '1', { statusFESVehicleDynamicSwitchHMI: (v) => {
       const m = read.mode(v); this.few('mode', get(v, 'actualValueModeDrivingExperience'));
@@ -137,8 +174,10 @@ class Feed {
     } }, () => { c.limit = null; });
     watch('sign', 'de.bmw.dass.TrafficSignRecognition', '1', { TrafficSignRecognition: (v) => {      // no unit here: it only goes to the log until a drive shows what it means
       this.few('sign class', get(v, 'presentClassLimitSpeed'));
-      const n = read.signClass(v); if (this.o.metric && this.o.metric() && n !== null) { c.limit = { value: n, us: false }; this.limitTill = now() + 120000; }
-    } }, none);
+      const n = this.class_.n = read.signClass(v); if (this.o.metric && this.o.metric() && n !== null) { c.limit = { value: n, us: false, guess: true }; this.limitTill = now() + 120000; }
+    } }, () => { this.class_.n = null; });
+    // apart from cruise control's, which comes from the same service: there are cars that refuse this one
+    watch('next limit', 'de.bmw.infotainment.fasus.FASuS', '1', { statusNextSpeedLimitRecognition: (v) => { this.few('next limit', v); this.next = { n: read.nextClass(v), till: now() + 20000 }; } }, () => { this.next = { n: null, till: 0 }; });
     watch('messages', 'de.bmw.infotainment.checkcontrol.CheckControlMaster', '1', { basicList: (v) => this.messages.list(v) }, () => this.messages.clear());
     watch('new messages', 'de.bmw.infotainment.KombiInterface_2', '1', { ccList: (v) => this.messages.colors(v), newCCMessage: (v) => this.messages.announce(v) }, none);
     watch('reset', 'de.bmw.infotainment.resetlogic.ResetLogic', '1', { averageConsumption: none, currentConsumption: none }, none);
@@ -171,10 +210,39 @@ class Feed {
   /* switched off, standing, and somebody still in it. By two clocks: one of them does not count the hours the head unit sleeps */
   resting() { const o = this.off; return o !== null && this.still() && mono() - o.at < STAY && Math.abs(Date.now() - o.wall) < STAY; }
 
+  /* A speed class is a number without a unit, the camera names its own: when both have settled on the same sign, the class is
+   * known too. The two do not come at once, and 55 is also what 35 mph are in km/h: so it takes two signs that agree, and one
+   * that does not puts it in doubt again */
+  classes(now) {
+    const L = this.car.limit, k = this.class_, key = L && !L.guess && k.n !== null ? L.value + (L.us ? ' mph ' : ' km/h ') + k.n : ''; if (key !== k.key) { k.key = key; k.at = now; k.done = false; }
+    if (!key || k.done || now - k.at < 3000) return; k.done = true;
+    const kmh = L.us ? L.value * 1.609344 : L.value, mph = L.us ? L.value : L.value / 1.609344, way = Math.abs(k.n - mph) < 1 ? 1 : Math.abs(k.n - kmh) < 3 ? -1 : 0; if (!way) return;
+    k.sum = k.sum * way < 0 ? way : Math.max(-2, Math.min(2, k.sum + way)); const us = k.sum === 2 ? true : k.sum === -2 ? false : null;
+    if (us !== this.classUs) { this.classUs = us; this.log.info('car: speed classes are ' + (us === null ? 'in doubt again' : us ? 'mph' : 'km/h')); }
+  }
+  /* the next limit in the unit of the sign that counts now, or null while nobody knows what the class means */
+  ahead(n) {
+    const L = this.car.limit, us = this.classUs !== null ? this.classUs : this.o.metric && this.o.metric() ? false : null; if (n === null || !L || us === null) return null;
+    return { value: us === L.us ? n : Math.round(n * (L.us ? 1 / 1.609344 : 1.609344) / 5) * 5, us: L.us };
+  }
+
+  /* What this drive alone has used, in liters per 100 km: { l, sure }, or null. The trip computer gives an average and a distance
+   * since its last reset. Reset for this drive, its average is the answer. Otherwise two readings make the difference, and
+   * both are rounded: long after a reset that is more than a short drive burns, and then nobody can say. sure: good enough
+   * for a decimal */
+  used() {
+    const t = this.trip, c = this.car, f = t.from; if (!f || c.average === null || c.way === null || t.km < 1) return null;
+    const km = t.km - f.km, all = c.average * c.way / 100, l = all - f.liters, off = this.rough * (all + f.liters) + c.average * 0.006;
+    if (f.km > Math.max(0.5, t.km * 0.05) || Math.abs(c.way - f.way - km) > Math.max(1.5, km * 0.05)) return null;
+    if (f.way === 0) return { l: c.average, sure: true };
+    return l <= 0 || off > l * 0.06 ? null : { l: l / km * 100, sure: off < l * 0.02 };
+  }
+
   /* for the app's page: what has come from the car since the app runs, and what has not */
   report() {
     const names = [['speed', 'speed.statusCarSpeed2'], ['revs', 'engine.statusEngineSpeed2'], ['oil and water', 'engine.statusEngineTemperature'], ['outside', 'outside.ExteriorTemperature'], ['range', 'fuel.statusRangeTankStatus'], ['fuel use', 'fuel.statusBordcomputerAverage'],
-      ['car on or off', 'condition.VehicleCondition'], ['drive mode', 'mode.statusFESVehicleDynamicSwitchHMI'], ['cruise control', 'cruise.displayDriverAssistenceSystemLongitudinalGuidance'], ['speed limit', 'camera.TrafficSignRecognitionFrontCamera'], ['BMW messages', 'messages.basicList'], ['arrival', 'route.finalDestinationInfo']];
+      ['car on or off', 'condition.VehicleCondition'], ['drive mode', 'mode.statusFESVehicleDynamicSwitchHMI'], ['cruise control', 'cruise.displayDriverAssistenceSystemLongitudinalGuidance'], ['speed limit', 'camera.TrafficSignRecognitionFrontCamera'], ['BMW messages', 'messages.basicList'], ['arrival', 'route.finalDestinationInfo'],
+      ['tires', 'tires.statusTyrePressure'], ['doors', 'doors.CentralLockingSystemAndPanelStatus'], ['volume', 'volume.volumeChanged'], ['next limit', 'next limit.statusNextSpeedLimitRecognition'], ['trip computer', 'trip computer.statusBordcomputerTravelData']];
     const got = names.filter((n) => this.said[n[1]]).map((n) => n[0]);
     return { got, not: names.map((n) => n[0]).filter((n) => got.indexOf(n) < 0) };
   }
@@ -202,10 +270,13 @@ class Feed {
     Object.keys(this.gone).forEach((k) => { if (!keep || (!rest && now - this.gone[k] > 2500)) { c[k] = null; delete this.gone[k]; } });      // the word that the car is off may come a little after
     if (this.vague && this.isOff() && this.speed() >= 3) { c.condition = null; this.off = null; }     // it drives, so it cannot be off
     if (this.modeSeen !== null && now - this.modeAt > 1200) c.sport = this.modeSeen === 'sport';      // the switch runs through other modes on its way
+    this.classes(now); c.next = this.ahead(this.next.n);
+    if (this.next.n !== null && (now > this.next.till || !c.limit || (c.next && c.next.value === c.limit.value))) { this.next.n = null; c.next = null; }      // it is told once: it has come by then, or it was on another road
     if (c.limit && now > this.limitTill) c.limit = null;                                         // an old sign may belong to another road
     // the trip: since the car was started, and again after it stood switched off for a quarter of an hour
     const awake = c.condition === null ? this.speed() > 0 || this.running() : c.condition === 10 || c.condition === 8;
-    if (awake) { if (this.trip.idle > 900000) this.trip = { km: 0, ms: 0, idle: 0 }; this.trip.idle = 0; this.trip.ms += dt; } else this.trip.idle += dt;
+    if (awake) { if (this.trip.idle > 900000) this.trip = { km: 0, ms: 0, idle: 0, from: null }; this.trip.idle = 0; this.trip.ms += dt; } else this.trip.idle += dt;
+    if (!this.trip.from && awake && c.average !== null && c.way !== null) this.trip.from = { way: c.way, liters: c.average * c.way / 100, km: this.trip.km };
     this.learn(now);
   }
 

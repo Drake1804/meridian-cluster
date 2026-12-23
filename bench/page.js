@@ -120,7 +120,7 @@
     const bar = $('bar'); bar.textContent = '';
     const group = (name, items) => { const d = document.createElement('div'), l = document.createElement('label'); l.textContent = name; d.append(l); items.forEach(([s, f, on]) => { const b = document.createElement('button'); b.textContent = s; if (on) b.className = 'on'; b.onclick = f; d.append(b); }); bar.append(d); };
     group('Drive', ['city', 'cold', 'highway', 'connect', 'light', 'hot'].map((s) => [s, () => B.car({ scene: s })]));
-    group('Happens', ['song', 'call', 'warn', 'pause'].map((s) => [s, () => B.car({ event: s })]));
+    group('Happens', ['song', 'call', 'warn', 'pause', 'tire', 'door', 'softer', 'louder', 'off'].map((s) => [s, () => B.car({ event: s })]));
     group('Phone', [['Apple Maps', () => B.car({ set: { app: 'apple' } })], ['Waze', () => B.car({ set: { app: 'waze' } })]]);
     group('Signs, cruise control and phone count in', [['miles', () => B.car({ set: { us: true } })], ['kilometers', () => B.car({ set: { us: false } })]]);
     group('Map from the phone', [['full size', () => B.cr({ map: { sizes: 'all' } })], ['small', () => B.cr({ map: { sizes: 'one' } })]]);

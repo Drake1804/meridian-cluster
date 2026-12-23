@@ -79,7 +79,7 @@ function stop() { return new Promise((ok) => { if (!app) return ok(); const p = 
 
 /* ---------- the car ---------- */
 const down = {};
-const BROADCAST = /TrafficSignRecognition|newCCMessage/;
+const BROADCAST = /TrafficSignRecognition|newCCMessage|volumeChanged/;
 const car = new Car({
   prototype: PROTO, coverDir: COVERS,
   feed: (i, f, v, n) => toApp({ t: 'feed', i, f, v, n: n || '1', b: BROADCAST.test(f) }),

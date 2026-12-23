@@ -2,7 +2,7 @@
   "id": "meridian_cluster",
   "title": "Meridian",
   "description": "A map-first gauge cluster theme for the X5: the phone's map across the screen, speed and revs on two glass panels, oil and water temperature, the song and the next turn. Needs the cluster renderer and Maps on cluster.",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "vendor": "custom",
   "license": "GPL-3.0-or-later",
   "loggingId": "OAMR",
@@ -36,9 +36,26 @@
       "statusGearboxDrive": "s"
     },
     "de.bmw.infotainment.KombiIF": {
-      "_optional": "fuel, range, mileage, average consumption and average speed",
+      "_optional": "fuel, range, mileage, average consumption, and how far the trip computer has counted",
       "statusRangeTankStatus": "rs",
-      "statusBordcomputerAverage": "rs"
+      "statusBordcomputerAverage": "rs",
+      "statusBordcomputerTravelData": "s"
+    },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "_optional": "tire pressures, and what they should be: a sign when one is low",
+      "statusTyrePressure": "rs",
+      "statusTargetTyrePressure": "rs"
+    },
+    "de.bmw.body.DoorsWindowsRoofMirrors": {
+      "_optional": "a sign for an open door, tailgate or hood",
+      "CentralLockingSystemAndPanelStatus": "s"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_optional": "the volume, while somebody turns it",
+      "_instances": "*",
+      "_broadcasts": [
+        "volumeChanged"
+      ]
     },
     "de.bmw.infotainment.drivingexcitement.FES": {
       "_optional": "drive mode, for the setting that keeps the theme to some modes",
@@ -50,8 +67,9 @@
       "currentConsumption": "rs"
     },
     "de.bmw.infotainment.fasus.FASuS": {
-      "_optional": "cruise control: the set speed",
-      "displayDriverAssistenceSystemLongitudinalGuidance": "s"
+      "_optional": "cruise control: the set speed; the next speed limit",
+      "displayDriverAssistenceSystemLongitudinalGuidance": "s",
+      "statusNextSpeedLimitRecognition": "s"
     },
     "de.bmw.dass.TrafficSignRecognition": {
       "_optional": "speed limit",

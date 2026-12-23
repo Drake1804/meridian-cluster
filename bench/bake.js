@@ -67,7 +67,8 @@
     if (b && (g.top < 0 || g.top + g.h > F.line)) say(fname + ' ' + code.toString(16) + ' does not fit its line: ' + g.top + '..' + (g.top + g.h) + ' of ' + F.line);
     return g;
   }
-  /* a size: chars from a web font. shift: added to the code of every character */
+  /* a size: chars from a web font. shift: added to the code of every character. up: how far over the line it stands, for what
+   * shares a layer with something lower */
   function size(id, fname, shift, chars, wt, px, wide, o) {
     o = o || {}; const family = wide ? WIDE : SAIRA, css = (f) => wt + (wide ? ' expanded ' : ' ') + px + 'px ' + f, widths = {};
     sets[id] = { font: fname, shift }; T.setTransform(1, 0, 0, 1, 0, 0);
@@ -75,7 +76,7 @@
       const s = String.fromCodePoint(c), f = css(c >= 0x400 && c < 0x500 ? EXO : family); T.font = f; const w = T.measureText(s).width; widths[c] = w;
       let adv = w, dx = 0;
       if (o.cell) { T.font = css(family); const cell = T.measureText('0').width * 0.98; adv = Math.round(s === '1' ? cell * 0.6 : cell); dx = (adv - w) / 2; }        // fixed cells, so the unit never moves
-      glyph(fname, shift + c, adv, (ctx) => { ctx.font = f; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.fillText(s, dx, 0); });
+      glyph(fname, shift + c, adv, (ctx) => { ctx.font = f; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.fillText(s, dx, -(o.up || 0)); }, o.grey);
     }
     if (o.kern) {                                           // pairs the web font moves by more than half a pixel
       T.font = css(family); const A = chars.filter((c) => c < 127 && c > 32);
@@ -83,40 +84,50 @@
     }
   }
   /* a word as one character, greyer than the number before it */
-  function word(code, s, wt, px, gap, coverage) { T.font = wt + ' ' + px + 'px ' + SAIRA; const w = T.measureText(s).width; glyph('N', code, gap + w, (c) => { c.font = wt + ' ' + px + 'px ' + SAIRA; c.fillStyle = '#fff'; c.fillText(s, gap, 0); }, coverage); }
+  function word(code, s, wt, px, gap, coverage, up) { T.font = wt + ' ' + px + 'px ' + SAIRA; const w = T.measureText(s).width; glyph('N', code, gap + w, (c) => { c.font = wt + ' ' + px + 'px ' + SAIRA; c.fillStyle = '#fff'; c.fillText(s, gap, -(up || 0)); }, coverage); }
 
   const D = Array.from('0123456789').map((c) => c.charCodeAt(0)), ch = (s) => Array.from(s).map((c) => c.charCodeAt(0)), PUA = 0xf0000;
   font('N', 150, 112); font('T1', 66, 49); font('T2', 42, 31); font('T3', 46, 34); font('T4', 36, 26);
   size('speed', 'N', PUA, D, 500, 130, true, { cell: true });
-  size('n44', 'N', PUA + 0x100, D.concat(ch('.,')), 500, 44, true, { kern: true });
+  size('n44', 'N', PUA + 0x100, D.concat(ch('.,')), 500, 44, true, { kern: true, up: 44 });      // over the line of the arrow beside it
   size('n37', 'N', PUA + 0x200, D.concat(ch('-READYOF')), 500, 37, true, { kern: true });
   size('n33', 'N', PUA + 0x300, D.concat(ch('-.:,')), 500, 33, true, { kern: true });
   size('n27', 'N', PUA + 0x400, D.concat(ch(':')), 500, 27, true, { kern: true });
   size('n25', 'N', PUA + 0x500, D.concat(ch(':-')), 500, 25, true, { kern: true });
   size('exit', 'N', PUA + 0x600, D.concat(range(65, 90), ch('- ')), 600, 22, false, { kern: true });
-  size('us38', 'N', PUA + 0x700, D, 700, 38, false); size('eu35', 'N', PUA + 0x800, D, 600, 35, false); size('eu29', 'N', PUA + 0x900, D, 600, 29, false);
+  // the sign that counts, and on the line below it the next one, small
+  size('us38', 'N', PUA + 0x700, D, 700, 38, false, { up: 48 }); size('eu35', 'N', PUA + 0x800, D, 600, 35, false, { up: 63 }); size('eu29', 'N', PUA + 0x900, D, 600, 29, false, { up: 63 });
+  size('us24', 'N', PUA + 0xa00, D, 700, 24, false); size('eu20', 'N', PUA + 0xb00, D, 600, 20, false, { up: 1 }); size('eu16', 'N', PUA + 0xc00, D, 600, 16, false, { up: 1 });
+  size('b25', 'N', PUA + 0xd00, D, 600, 25, true, { kern: true, up: 4 });                                                                      // minutes beside the snowflake
+  size('n60', 'N', PUA + 0xe00, D.concat(ch('.:')), 500, 60, true, { kern: true });                                                            // the drive in three numbers
+  // the card of a low tire: four pressures in two rows, and between them what is missing
+  size('p29', 'N', PUA + 0x2000, D.concat(ch('.')), 500, 29, true); size('p29up', 'N', PUA + 0x2100, D.concat(ch('.')), 500, 29, true, { up: 73 });
+  size('q29', 'N', PUA + 0x2200, D.concat(ch('.')), 600, 29, true); size('q29up', 'N', PUA + 0x2300, D.concat(ch('.')), 600, 29, true, { up: 73 });
+  size('n38', 'N', PUA + 0x2400, D.concat(ch('.')), 500, 38, true, { kern: true, up: 53 }); size('s26', 'N', PUA + 0x2500, D.concat(ch('.')), 400, 26, false, { up: 19, grey: 0.77 });
   glyph('N', 32, 12, () => {});                             // the character the service falls back to
 
   const GREY = 0.64, UNITS = {}; let next = PUA + 0x1000;   // the grey of the units
-  const unit = (id, s, px) => { UNITS[id + s] = next; word(next++, s, 500, px * 0.66, /^[°%]/.test(s) ? 2 : px * 0.2, GREY); };
-  ['mi', 'ft', 'km', 'm', 'yd'].forEach((s) => unit('n44', s, 44)); ['°F', '°C'].forEach((s) => unit('n37', s, 37));
-  ['mi', 'km', '°F', '°C', 'mpg', 'l/100 km', 'km/l', 'min'].forEach((s) => unit('n33', s, 33));
+  const unit = (id, s, px, up) => { UNITS[id + s] = next; word(next++, s, 500, px * 0.66, /^[°%]/.test(s) ? 2 : px * 0.2, GREY, up); };
+  ['mi', 'ft', 'km', 'm', 'yd'].forEach((s) => unit('n44', s, 44, 44)); ['°F', '°C'].forEach((s) => unit('n37', s, 37));
+  ['mi', 'km', '°F', '°C', 'mpg', 'l/100 km', 'km/l', 'min', 'psi', 'bar'].forEach((s) => unit('n33', s, 33));
+  ['mi', 'km', 'min', 'h', 'mpg', 'l/100 km'].forEach((s) => unit('n60', s, 60)); ['psi low', 'bar low'].forEach((s) => unit('n38', s, 38, 53)); UNITS.b25min = next; word(next++, 'min', 600, 25, 7, 1, 4);
 
   size('t48', 'T1', 0, FULL.concat(CYR), 500, 48, false, { kern: true }); size('t35', 'T1', PUA, FULL.concat(CYR), 500, 35, false, { kern: true });
   size('t29', 'T2', 0, FULL.concat(CYR), 500, 29, false, { kern: true }); size('t27', 'T2', PUA, FULL.concat(CYR), 500, 27, false, { kern: true });
   size('a32', 'T3', 0, FULL.concat(CYR), 400, 32, false, { kern: true }); size('a27', 'T3', PUA, FULL.concat(CYR), 400, 27, false, { kern: true });
   size('a24', 'T4', 0, FULL.concat(CYR), 400, 24, false, { kern: true }); size('t24', 'T4', PUA, SHORT, 500, 24, false, { kern: true }); size('t22', 'T4', PUA + 0x100, SHORT.filter((c) => c < 0x100), 500, 22, false, { kern: true });
+  size('v28', 'T3', PUA + 0x3000, D, 500, 28, true, { kern: true }); size('v25', 'T4', PUA + 0x3000, D, 500, 25, true, { kern: true });      // the volume, in the artist's place
 
   /* ---------- arrows, in a box of 64 around 0,0. The road itself is grey, the way to go is bright ---------- */
   const GHOST = 0.26, ICONS = {};
-  function man(name, ghost, way, tip, base, more) {
-    const code = next++; ICONS[name] = code;
-    const px = 62, draw = (c) => {
-      const layer = (al, f) => { const l = document.createElement('canvas'); l.width = l.height = 80; const g = l.getContext('2d'); g.translate(40, 40); g.scale(px / 64, px / 64); g.lineWidth = 9; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#fff'; f(g); c.save(); c.globalAlpha *= al; c.drawImage(l, 0, -80); c.restore(); };
-      if (ghost) layer(GHOST, (g) => { g.beginPath(); ghost(g); g.stroke(); });
+  function man(name, ghost, way, tip, base, more, then) {      // then: once more, small, for the turn after that one, and only the way itself
+    const code = next++, box = then ? 44 : 80; ICONS[(then ? 'then' : '') + name] = code;
+    const px = then ? 40 : 62, draw = (c) => {
+      const layer = (al, f) => { const l = document.createElement('canvas'); l.width = l.height = box; const g = l.getContext('2d'); g.translate(box / 2, box / 2); g.scale(px / 64, px / 64); g.lineWidth = 9; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#fff'; f(g); c.save(); c.globalAlpha *= al; c.drawImage(l, 0, then ? -31 : -80); c.restore(); };
+      if (ghost && (!then || /^round/.test(name))) layer(GHOST, (g) => { g.beginPath(); ghost(g); g.stroke(); });
       layer(1, (g) => { if (way) { g.beginPath(); way(g); g.stroke(); } if (tip) { g.beginPath(); g.moveTo(tip[0], tip[1]); g.lineTo(base[0], base[1]); g.lineTo(base[2], base[3]); g.closePath(); g.lineWidth = 4; g.stroke(); g.fill(); } if (more) more(g); });
     };
-    glyph('N', code, 80, draw);
+    glyph('N', code, box, draw); if (!then) man(name, ghost, way, tip, base, more, true);
   }
   const flip = (f) => f && ((g) => { g.save(); g.scale(-1, 1); f(g); g.restore(); });
   function both(name, ghost, way, tip, base) { man(name + 'R', ghost, way, tip, base); man(name + 'L', flip(ghost), flip(way), [-tip[0], tip[1]], [-base[0], base[1], -base[2], base[3]]); }
@@ -137,25 +148,66 @@
     else man('round' + side + i, (g) => { g.lineWidth = 8; g.arc(0, cy, r, 0, 7); }, (g) => { g.lineWidth = 8; g.moveTo(0, 28); g.lineTo(0, cy + r); g.arc(0, cy, r, start, end, ccw); g.lineTo(bx, by); }, [tx, ty], [bx + nx, by + ny, bx - nx, by - ny]);
   }
   const small = (name, icon, px, coverage) => { ICONS[name] = next; glyph('N', next++, px, (c) => draw32(c, 0, -px, px, '#fff', ICON[icon]), coverage); };
-  small('flake', 'flake', 26); small('flag', 'flag', 25, 0.83);
-  // the mileage's icon, as large as the ones in the cells and a little greyer than its number, and the thin line under it
-  ICONS.road = next; glyph('N', next++, 54, (c) => draw32(c, 1, -33, 44, '#fff', ICON.road), 0.84);
-  [226, 258].forEach((w) => { ICONS['rule' + w] = next; glyph('N', next++, 0, (c) => { c.fillStyle = '#fff'; c.fillRect(4, 20, w, 2.4); }, 0.3); });
-  ICONS.rule166 = next; glyph('N', next++, 0, (c) => { c.fillStyle = '#fff'; c.fillRect(1, 11, 166, 2.4); }, 0.3);      // and the line under the time
+  small('flake', 'flake', 26); const pic = (name, adv, draw, coverage) => { ICONS[name] = next; glyph('N', next++, adv, draw, coverage); }, FLAG = 3;
+  pic('flag', 25, (c) => draw32(c, 0, FLAG - 25, 25, '#fff', ICON.flag), 0.83);
+  /* Most small values have their icon and the thin line under them in the lettering: the service has no layers left for them.
+   * The icons are 44 px and a little greyer than the number */
+  const pump = () => { const l = document.createElement('canvas'); l.width = l.height = 128; const g = l.getContext('2d'); g.scale(4, 4); g.fillStyle = g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';      // the pump's window is a hole here
+    g.beginPath(); g.roundRect(5, 3.4, 14.4, 25.2, 2.4); g.fill(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.roundRect(8.2, 7, 8, 6.8, 1); g.fill(); g.globalCompositeOperation = 'source-over';
+    g.lineWidth = 2.4; g.beginPath(); g.moveTo(19.4, 16); g.lineTo(21.6, 16); g.quadraticCurveTo(23.4, 16, 23.4, 18); g.lineTo(23.4, 22.6); g.quadraticCurveTo(23.4, 25.2, 25.6, 25.2); g.quadraticCurveTo(27.8, 25.2, 27.8, 22.6); g.lineTo(27.8, 11.6); g.lineTo(23.2, 6.8); g.stroke(); return l; };
+  const CLOCK = (c) => { c.lineWidth = 2.5; c.beginPath(); c.arc(16, 16, 12, 0, 7); c.moveTo(16, 8.6); c.lineTo(16, 16); c.lineTo(21.2, 19.2); c.stroke(); };
+  const at = (icon, x, y, px) => (c) => { if (icon === 'fuel') { c.imageSmoothingQuality = 'high'; c.drawImage(pump(), x, y, px, px); } else draw32(c, x, y, px, '#fff', typeof icon === 'string' ? ICON[icon] : icon); };
+  pic('road', 54, at('road', 1, -33, 44), 0.84); [['pump', 'fuel', 0.84], ['outside', 'outside', 0.84], ['icy', 'flake', 1]].forEach((i) => pic(i[0], 54, at(i[1], 1, -34, 44), i[2]));
+  pic('set', 0, at('cruise', 1, -67, 44));
+  const line = (name, x, y, w, h, coverage) => pic(name, 0, (c) => { c.fillStyle = '#fff'; c.fillRect(x, y, w, h); }, coverage);
+  line('rule226', 4, 20, 226, 2.4, 0.3); line('rule258', 4, 20, 258, 2.4, 0.3); line('rule166', 1, 11, 166, 2.4, 0.3);      // the mileage's, short and long, and the time's
+  line('ruleout', 4, 20, 166, 2.4, 0.3); line('ruleice', 4, 20, 166, 2.4); line('ruletank', 4, 20, 166, 3, 0.2); line('ruleuse', 2, 20, 154, 3, 0.2);
+  [0, 1, 2, 3, 4, 5, 6, 7].forEach((i) => pic('fill' + i, 1 << i, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 20, 1 << i, 3); }));      // how full the tank is, put together from these
+  ['Trip', 'Driving time'].forEach((s, i) => pic(['tripword', 'timeword'][i], 0, (c) => { c.font = '500 22px ' + SAIRA; c.fillStyle = '#fff'; c.fillText(s, 1, -34); }, 0.65)); line('ruletrip', 1, 11, 154, 2.4, 0.3);
+  // moving the pen: to the right as far as each says, and with "back" before it as far to the left
+  pic('back', 0, () => {}); for (let i = 0; i < 11; i++) { pic('skip' + i, 1 << i, () => {}); fonts.N.K.push(ICONS.back + ',' + ICONS['skip' + i] + ':' + -(2 << i)); }
+
+  /* the drive in three numbers: icons over the number */
+  [['bigroad', 'road'], ['bigclock', CLOCK], ['bigpump', 'fuel']].forEach((i) => pic(i[0], 0, at(i[1], 0, -110, 46), 0.84));
+  /* what the card of the car says beside it */
+  T.font = '400 26px ' + SAIRA; pic('should', T.measureText('Should be ').width, (c) => { c.font = '400 26px ' + SAIRA; c.fillStyle = '#fff'; c.fillText('Should be', 0, -19); }, 0.77);
+  ['Door open', 'Tailgate open', 'Hood open'].forEach((s, i) => pic('open' + ['door', 'trunk', 'hood'][i], 230, (c) => { c.font = '500 36px ' + SAIRA; c.fillStyle = '#fff'; c.fillText(s, 0, -35); }));
+
+  /* a speaker for the volume: silent, low, loud. s: the size of the number beside it */
+  const speaker = (font, s, k) => { const name = 'speaker' + font + k; ICONS[name] = next; glyph(font, next++, s * 1.38, (c) => draw32(c, -2, -s * 0.94, s * 1.2, '#fff', (g) => {
+    g.lineWidth = 2.5; g.beginPath(); g.moveTo(3.4, 11.8); g.lineTo(9, 11.8); g.lineTo(16, 5.6); g.lineTo(16, 26.4); g.lineTo(9, 20.2); g.lineTo(3.4, 20.2); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); if (!k) { g.moveTo(21.4, 12); g.lineTo(29, 20); g.moveTo(29, 12); g.lineTo(21.4, 20); } else { g.arc(16, 16, 6.6, -0.8, 0.8); if (k > 1) { g.moveTo(16 + 11.6 * Math.cos(-0.8), 16 + 11.6 * Math.sin(-0.8)); g.arc(16, 16, 11.6, -0.8, 0.8); } } g.stroke();
+  })); };
+  [['N', 31], ['T3', 27], ['T4', 24]].forEach((f) => [0, 1, 2].forEach((k) => speaker(f[0], f[1], k)));
+
+  /* Lanes: one way each, 47 px high, its middle 9 px over the line. Once bright and once, for a lane that leads elsewhere, dim.
+   * They take no room, so that two ways of one lane can lie over each other */
+  const HEAD = (g, x, y, r) => { g.save(); g.translate(x, y); g.rotate(r); g.lineWidth = 2; g.beginPath(); g.moveTo(0, -8.5); g.lineTo(7, 2); g.lineTo(-7, 2); g.closePath(); g.fill(); g.stroke(); g.restore(); };
+  const WAYS = { straight: (g) => { g.moveTo(0, 19); g.lineTo(0, -9); g.stroke(); HEAD(g, 0, -10, 0); }, slightR: (g) => { g.moveTo(0, 19); g.lineTo(0, 7); g.quadraticCurveTo(0, 1, 4, -3); g.lineTo(8.5, -7.5); g.stroke(); HEAD(g, 9.4, -8.4, Math.PI / 4); },
+    turnR: (g) => { g.moveTo(0, 19); g.lineTo(0, 4); g.quadraticCurveTo(0, -4, 6, -4); g.lineTo(7, -4); g.stroke(); HEAD(g, 8, -4, Math.PI / 2); }, uturnR: (g) => { g.moveTo(-6, 19); g.lineTo(-6, -4); g.arc(0, -4, 6, Math.PI, 0); g.lineTo(6, 2); g.stroke(); HEAD(g, 6, 5, Math.PI); } };
+  Object.keys(WAYS).forEach((w) => [w].concat(w === 'straight' ? [] : [w.slice(0, -1) + 'L']).forEach((n) => [1, 0.3].forEach((a) => pic('lane' + n + (a < 1 ? 'dim' : ''), 0, (c) => {
+    const l = document.createElement('canvas'); l.width = l.height = 80; const g = l.getContext('2d'); g.translate(40, 40); g.scale((n === w ? 1 : -1) * 47 / 40, 47 / 40); g.lineWidth = 4.6; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#fff'; g.beginPath(); WAYS[w](g); c.drawImage(l, -40, -49);
+  }, a))));
+  pic('lanes', 0, (c) => { c.strokeStyle = '#fff'; c.lineWidth = 2; c.setLineDash([7, 7]); c.beginPath(); c.moveTo(-5, -31); c.lineTo(5, 13); c.stroke(); }, 0.3);
+  T.font = '500 25px ' + SAIRA; pic('then', T.measureText('then').width, (c) => { c.font = '500 25px ' + SAIRA; c.fillStyle = '#fff'; c.fillText('then', 0, 0); }, 0.64);
 
   /* ---------- cells: pictures the shaders colour ---------- */
   const cells = {};
   function cell(name, w, h, draw) { cells[name] = [0, 0, w, h]; jobs.push({ w, h, gap: 2, draw: (c, x, y) => { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.translate(x, y); draw(c); c.restore(); }, put: (x, y) => { cells[name][0] = x; cells[name][1] = y; } }); }
   const words = (c, s, x, y, wt, px, wide, al) => { c.font = wt + (wide ? ' expanded ' : ' ') + px + 'px ' + (wide ? WIDE : SAIRA); c.textAlign = al || 'left'; c.fillStyle = '#fff'; c.fillText(s, x, y); };
-  const pump = () => { const l = document.createElement('canvas'); l.width = l.height = 128; const g = l.getContext('2d'); g.scale(4, 4); g.fillStyle = g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';      // the pump's window is a hole here
-    g.beginPath(); g.roundRect(5, 3.4, 14.4, 25.2, 2.4); g.fill(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.roundRect(8.2, 7, 8, 6.8, 1); g.fill(); g.globalCompositeOperation = 'source-over';
-    g.lineWidth = 2.4; g.beginPath(); g.moveTo(19.4, 16); g.lineTo(21.6, 16); g.quadraticCurveTo(23.4, 16, 23.4, 18); g.lineTo(23.4, 22.6); g.quadraticCurveTo(23.4, 25.2, 25.6, 25.2); g.quadraticCurveTo(27.8, 25.2, 27.8, 22.6); g.lineTo(27.8, 11.6); g.lineTo(23.2, 6.8); g.stroke(); return l; };
-  // a 44 px icon at 1,11
-  const tall = (name, icon) => cell(name, 46, 56, (c) => { c.translate(0, 10); if (icon === 'fuel') { c.imageSmoothingQuality = 'high'; c.drawImage(pump(), 1, 1, 44, 44); } else draw32(c, 1, 1, 44, '#fff', ICON[icon]); });
-  tall('range', 'fuel'); tall('outside', 'outside'); tall('icy', 'flake');
-  cell('set', 46, 46, (c) => draw32(c, 1, 1, 44, '#fff', ICON.cruise));
   cell('oil', 50, 50, (c) => draw32(c, 1, 1, 48, '#fff', ICON.oil)); cell('water', 50, 50, (c) => draw32(c, 1, 1, 48, '#fff', ICON.water));
-  cell('trip', 340, 26, (c) => { ['Trip', 'Driving time'].forEach((s, i) => words(c, s, 2 + i * 180, 19, 500, 22)); });
+  /* the car from above, front up: its lines, and once more the whole body as a shape. What is wrong with it is the shader's (CAR) */
+  const BODY = (c) => { c.beginPath(); c.moveTo(-19, -30); c.bezierCurveTo(-19, -42, -12, -48, 0, -48); c.bezierCurveTo(12, -48, 19, -42, 19, -30); c.lineTo(19.5, 34); c.bezierCurveTo(19.5, 44, 14, 48, 0, 48); c.bezierCurveTo(-14, 48, -19.5, 44, -19.5, 34); c.closePath(); };
+  [122, 60].forEach((h) => {
+    const small = h < 90, w = Math.ceil(h * 0.29) * 2, H = Math.ceil(h * 0.51) * 2, put = (f) => (c) => { const l = document.createElement('canvas'); l.width = w; l.height = H; const g = l.getContext('2d'); g.translate(w / 2, H / 2); g.scale(h / 100, h / 100); g.lineCap = g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#fff'; f(g); c.drawImage(l, 0, 0); };
+    cell('car' + h, w, H, put((g) => {
+      g.globalAlpha = 0.75; [[-22, -29], [22, -29], [-22, 29], [22, 29]].forEach((p) => { g.beginPath(); g.roundRect(p[0] - 3, p[1] - 8.5, 6, 17, 3); g.fill(); });
+      g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; BODY(g); g.fill(); g.globalCompositeOperation = 'source-over'; g.lineWidth = small ? 5 : 3; BODY(g); g.stroke();
+      g.globalAlpha = small ? 0.9 : 0.6; g.beginPath(); g.moveTo(-14, -15); g.quadraticCurveTo(0, -24, 14, -15); g.lineTo(11, -5); g.quadraticCurveTo(0, -9, -11, -5); g.closePath(); g.fill(); g.beginPath(); g.moveTo(-11, 29); g.quadraticCurveTo(0, 32, 11, 29); g.lineTo(13, 37); g.quadraticCurveTo(0, 41, -13, 37); g.closePath(); g.fill();
+      if (!small) { g.globalAlpha = 0.35; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-12, -36); g.quadraticCurveTo(0, -40, 12, -36); g.moveTo(-15, 8); g.lineTo(-15, 22); g.moveTo(15, 8); g.lineTo(15, 22); g.stroke(); }
+    }));
+    cell('body' + h, w, H, put((g) => { BODY(g); g.fill(); }));
+  });
   cell('limit', 56, 30, (c) => { words(c, 'SPEED', 28, 12, 700, 14, false, 'center'); words(c, 'LIMIT', 28, 26, 700, 14, false, 'center'); });
   cell('revs', 392, 30, (c) => { for (let v = 1; v <= 7; v++) words(c, String(v), 25 + (v - 1) * 57, 25, 500, 27, true, 'center'); });
   // the name, for the moment the driver gets in: wide apart, and once more as its own glow, a quarter as large

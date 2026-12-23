@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian additions</title>
+<meta name="claude:search" content="Playable prototype of seven possible additions to Meridian, an instrument cluster theme for a BMW X5: low tire, open door, volume, the drive in three numbers after switching off, lanes with the turn after the next, the next speed limit, and the minutes until the engine is warm.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Saira:wdth,wght@100..125,400..700&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+.car { min-height: 100vh; }
+.bar { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(220px, 380px); gap: 12px 36px; align-items: end; max-width: 1680px; margin: 12px auto 0; }
+.bar .run { order: 0; }
+.pick { min-height: 74px; }
+.pick[hidden], .seg[hidden] { display: none; }
+.fns.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.gap { color: var(--dim); font-size: 16px; max-width: 1680px; margin: 4px auto 0; }
+@media (max-width: 1180px) { .fns.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bar { grid-template-columns: 1fr 1fr; } .bar .run { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .fns.four { grid-template-columns: 1fr; } .bar { grid-template-columns: 1fr; } .bar .run { display: grid; grid-template-columns: repeat(3, 1fr); } #play, #full { order: 0; margin: 0; } .pick { min-height: 0; } .btn { padding: 0 8px; } }
+</style>
+</head>
+<body>
+<div class="car">
+  <header class="head">
+    <h1>Additions</h1>
+    <p>What Meridian could show next. Each one is there only while it has something to say.</p>
+  </header>
+
+  <div class="stick" id="stick">
+    <div class="stage" id="stage">
+      <canvas id="map" aria-hidden="true"></canvas>
+      <canvas id="ui" role="img" aria-label="The cluster behind the steering wheel, with the addition you picked"></canvas>
+      <button type="button" class="shut" id="shut" aria-label="Leave full screen">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <p class="now" id="now" aria-live="polite"></p>
+
+  <div class="bar">
+    <div class="run">
+      <button type="button" id="again" class="btn">Again</button>
+      <button type="button" id="play" class="btn">Pause</button>
+      <button type="button" id="full" class="btn">Full screen</button>
+    </div>
+    <div class="pick">
+      <fieldset class="seg" data-for="tyre" hidden><legend>Air lost</legend>
+        <label><input type="radio" name="low" value="some" checked><span>A little</span></label>
+        <label><input type="radio" name="low" value="much"><span>A lot</span></label>
+      </fieldset>
+      <fieldset class="seg" data-for="door" hidden><legend>What is open</legend>
+        <label><input type="radio" name="door" value="FL" checked><span>Driver’s door</span></label>
+        <label><input type="radio" name="door" value="RR"><span>Rear right</span></label>
+        <label><input type="radio" name="door" value="trunk"><span>Tailgate</span></label>
+        <label><input type="radio" name="door" value="hood"><span>Hood</span></label>
+      </fieldset>
+    </div>
+    <div class="lever">
+      <label for="vol">Volume</label><output id="volOut" for="vol"></output>
+      <input type="range" id="vol" min="0" max="100" step="1">
+    </div>
+  </div>
+
+  <h2 class="lead">New. Press one to see it above.</h2>
+  <div class="fns four">
+    <button type="button" class="fn" data-do="tyre"><b>Low tire</b><span>Hidden while all four are fine. Amber when one is a little under what the car wants, red from a fifth under.</span></button>
+    <button type="button" class="fn" data-do="sum"><b>The drive, after switching off</b><span>Distance, time and fuel use, large in the middle for ten seconds. Then the map or the music is back.</span></button>
+    <button type="button" class="fn" data-do="vol"><b>Volume</b><span>Takes the artist’s place while somebody turns it, and the progress line becomes the level.</span></button>
+    <button type="button" class="fn" data-do="door"><b>Open door or tailgate</b><span>A small white sign while you stand in P. Amber, with a card, once you shift into D.</span></button>
+  </div>
+
+  <h2 class="lead">Missing so far in what is already there</h2>
+  <div class="fns">
+    <button type="button" class="fn" data-do="lanes"><b>Lanes and “then”</b><span>A strip under the turn card, only near the turn. The lanes to take are bright.</span></button>
+    <button type="button" class="fn" data-do="next"><b>Next speed limit</b><span>Small, under the sign that counts now, a moment before it changes.</span></button>
+    <button type="button" class="fn" data-do="warm"><b>Minutes until warm</b><span>Next to the snowflake, on the revs it is about.</span></button>
+  </div>
+
+  <div class="sets">
+    <fieldset class="seg"><legend>Phone</legend>
+      <label><input type="radio" name="phone" value="yes" checked><span>Map on</span></label>
+      <label><input type="radio" name="phone" value="no"><span>No map, only music</span></label>
+    </fieldset>
+    <fieldset class="seg"><legend>Units</legend>
+      <label><input type="radio" name="units" value="us" checked><span>mph, psi</span></label>
+      <label><input type="radio" name="units" value="eu"><span>km/h, bar</span></label>
+    </fieldset>
+    <fieldset class="seg"><legend>Layout check</legend>
+      <label><input type="checkbox" id="zones"><span>Show what BMW draws</span></label>
+    </fieldset>
+  </div>
+  <p class="gap" style="margin-top:22px">A prototype. The car, the map, the song and all numbers are made up. A personal project, not made by any car maker.</p>
+</div>
+<script src="js/map.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/cluster.js"></script>
+<script src="js/additions.js"></script>
+</body>
+</html>

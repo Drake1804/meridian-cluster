@@ -4,6 +4,16 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.13**
+
+- **A tire that loses air.** A card shows the car from above with all four pressures, how much is missing and what it should be. After seven seconds a small car with the pressure stays on the bottom line. It turns amber from 0.2 bar (3 psi) too little, and red once a fifth is missing.
+- **An open door, tailgate or hood.** Parked, a small car on the bottom line shows which one. If you drive like that, a card says it for six seconds, and the small car pulses until it is shut.
+- **The volume**, while you turn it: a speaker and a number under the song, and the song's line shows how loud it is.
+- **Lanes, and the turn after the next one.** Close to a turn, a strip under the turn card shows the lanes, the right ones in white. If another turn follows right after, a small arrow says so. Both come from the phone, where its maps have them.
+- **The next speed limit**, small under the one that counts now, if the car sends it.
+- **Minutes until the engine is warm**, beside the snowflake in the rev counter. The number comes after about two minutes of driving, once Meridian has seen how fast the oil warms up.
+- **The drive in numbers.** Switch the car off, and for ten seconds you see how far you went and how long it took. Fuel use is there too when it can be told for this drive alone, which mostly means that BMW's trip computer was reset at its start.
+
 **New in 0.1.12**
 
 - **A welcome and a goodbye.** When you get in, a line of light rises in the dark and parts, and its two halves become the edges of the panels. Then the revs sweep, the numbers come, and last the map. It takes about four seconds. Start the engine earlier and it is over at once. When you leave the car, the edges close over the map and sink into a last spark.

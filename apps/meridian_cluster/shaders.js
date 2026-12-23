@@ -130,26 +130,6 @@ const SCALE = make('scale', OVER + EASE + ART + 'uniform float u_rpm, u_lim, u_l
   '  a *= art(p) * ease(u_grow * 2.2 - v / 7.0) * u_live * u_a;\n' +
   '  gl_FragColor = vec4(c * a, a);\n}\n');
 
-/* the icon of a small widget and the line under it. u_line: left, width, height; u_fill: filled pixels */
-const MARK = make('mark', OVER + SPAN + ART + 'uniform vec3 u_ci, u_cf, u_line;\nuniform vec4 u_rule;\nuniform float u_fill;\n' +
-  'void main() {\n' +
-  '  vec2 p = v_uv * u_r.zw;\n' +
-  '  vec4 o = vec4(0.0);\n' +
-  '  over(o, u_ci, art(p));\n' +
-  '  float y = span(p.y, 65.0, 65.0 + u_line.z);\n' +
-  '  over(o, u_rule.rgb, u_rule.a * y * span(p.x, u_line.x, u_line.x + u_line.y));\n' +
-  '  over(o, u_cf, y * span(p.x, u_line.x, u_line.x + u_fill));\n' +
-  '  gl_FragColor = o * u_a;\n}\n');
-
-/* two names and two lines: what the foot line counts while no phone is there */
-const TRIP = make('trip', OVER + SPAN + ART + 'void main() {\n' +
-  '  vec2 p = v_uv * u_r.zw;\n' +
-  '  vec4 o = vec4(0.0);\n' +
-  '  over(o, vec3(0.5765, 0.6275, 0.6902), art(p));\n' +
-  '  float k = p.x - 2.0, i = clamp(floor(k / 180.0), 0.0, 1.0);\n' +
-  '  over(o, vec3(1.0), 0.3 * span(p.y, 64.0, 66.4) * span(k - i * 180.0, 0.0, 154.0));\n' +
-  '  gl_FragColor = o * u_a;\n}\n');
-
 /* a temperature: its icon, a scale in three parts (cold, right, hot), a leaning marker. u_z: how bright each part is, u_at: the marker, 0 to 1,
  * u_c: its color and u_i: the icon's */
 const HEAT = make('heat', LEAN + OVER + SPAN + ART + 'uniform vec3 u_c, u_i, u_z;\nuniform float u_at;\n' +
@@ -169,21 +149,74 @@ const HEAT = make('heat', LEAN + OVER + SPAN + ART + 'uniform vec3 u_c, u_i, u_z
 
 const ROUND = 'float inside(vec2 p, vec2 half_, float r) { vec2 q = abs(p) - half_ + r; return r - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0); }\n';
 
-/* the speed limit: the American plate, or the round sign of the rest of the world */
-const SIGN = make('sign', OVER + ROUND + ART + 'uniform float u_us;\n' +
+/* pixels from p to the line between a and b */
+const SEG = 'float seg(vec2 p, vec2 a, vec2 b) { vec2 d = b - a, q = p - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0)); }\n';
+
+/* the speed limit: the American plate, or the round sign of the rest of the world. Below it the next one, small, with an
+ * arrow that says ahead. u_next: how much of that is to be seen */
+const SIGN = make('sign', OVER + ROUND + SEG + ART + 'uniform float u_us, u_next;\n' +
   'void main() {\n' +
-  '  vec2 p = v_uv * u_r.zw - u_r.zw * 0.5;\n' +
+  '  vec2 p = v_uv * u_r.zw - 41.0, q = p - vec2(0.0, 67.0);\n' +
   '  vec4 o = vec4(0.0);\n' +
-  '  vec3 paper = vec3(0.9020, 0.9176, 0.9294), ink = vec3(0.0824, 0.0980, 0.1176);\n' +
-  '  if (u_us > 0.5) {\n' +
+  '  vec3 paper = vec3(0.9020, 0.9176, 0.9294), ink = vec3(0.0824, 0.0980, 0.1176), red = vec3(0.8471, 0.1373, 0.1098);\n' +
+  '  if (p.y > 43.0) {\n' +
+  '    float r = length(q);\n' +
+  '    over(o, vec3(0.7765, 0.8118, 0.8510), clamp(2.0 - min(seg(q, vec2(-33.0, 13.0), vec2(-33.0, -12.0)), seg(vec2(abs(q.x + 33.0), q.y), vec2(7.0, -4.0), vec2(0.0, -12.0))), 0.0, 1.0));\n' +
+  '    if (u_us > 0.5) {\n' +
+  '      over(o, paper, clamp(inside(q, vec2(17.0, 21.0), 5.0) + 0.5, 0.0, 1.0));\n' +
+  '      over(o, ink, clamp(1.25 - abs(inside(q, vec2(14.6, 18.6), 3.4)), 0.0, 1.0));\n' +
+  '    } else {\n' +
+  '      over(o, paper, clamp(21.5 - r, 0.0, 1.0));\n' +
+  '      over(o, red, clamp(2.9 - abs(r - 18.0), 0.0, 1.0));\n' +
+  '    }\n' +
+  '    o *= u_next;\n' +
+  '  } else if (u_us > 0.5) {\n' +
   '    over(o, paper, clamp(inside(p, vec2(31.0, 39.0), 8.0) + 0.5, 0.0, 1.0));\n' +
   '    over(o, ink, clamp(1.6 - abs(inside(p, vec2(27.6, 35.6), 5.6)), 0.0, 1.0));\n' +
   '    over(o, ink, art(p + vec2(28.0, 32.0)));\n' +
   '  } else {\n' +
   '    float r = length(p);\n' +
   '    over(o, paper, clamp(37.5 - r, 0.0, 1.0));\n' +
-  '    over(o, vec3(0.8471, 0.1373, 0.1098), clamp(4.6 - abs(r - 31.8), 0.0, 1.0));\n' +
+  '    over(o, red, clamp(4.6 - abs(r - 31.8), 0.0, 1.0));\n' +
   '  }\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* The car from above, front up, and what is wrong with it: a wheel, a door, the tailgate (u_lid.x), the hood (u_lid.y). Its
+ * lines are a picture (u_cell), its body one more (u_body); the rest is drawn here, in hundredths of its length.
+ * u_at: its middle, the size of a hundredth, and 1 for the small one, where everything that matters is thicker.
+ * u_i: the color of its lines, u_c: of a wheel, u_d: of what is open, u_beat: how bright all of it is.
+ * u_line: left, top, width, brightness of the line under it, u_l: its color */
+const CAR = make('car', OVER + ROUND + SEG + SPAN + SOFT + ART + 'uniform vec4 u_body, u_at, u_wheel, u_door, u_line;\nuniform vec2 u_lid;\nuniform vec3 u_i, u_c, u_d, u_l;\nuniform float u_beat;\n' +
+  'void glow(inout vec4 o, vec3 c, float d, float r, float a) { over(o, c, a * max(0.75 * soft(d / r) * step(-3.0 * r, d), clamp(d + 0.5, 0.0, 1.0))); }\n' +
+  'void main() {\n' +
+  '  vec2 p = v_uv * u_r.zw, c = p - u_at.xy, q = c / u_at.z, m = abs(q);\n' +
+  '  vec4 o = vec4(0.0);\n' +
+  '  float z = u_at.z, t = u_at.w, left = step(q.x, 0.0), front = step(q.y, 0.0);\n' +
+  '  float w = dot(u_wheel, vec4(left * front, (1.0 - left) * front, left * (1.0 - front), (1.0 - left) * (1.0 - front)));\n' +
+  '  if (w > 0.0) glow(o, u_c, inside(m - vec2(23.5 + 1.5 * t, 29.0), vec2(5.0 + 1.5 * t, 11.5 + 2.0 * t), 3.0) * z, 6.0, w);\n' +
+  '  vec2 k = c + u_cell.zw * 0.5;\n' +
+  '  if (k.x > 0.0 && k.y > 0.0 && k.x < u_cell.z && k.y < u_cell.w) {\n' +
+  '    over(o, vec3(0.0471, 0.0667, 0.0980), texture2D(u_atlas, (u_body.xy + k) * u_px).r);\n' +
+  '    over(o, u_i, art(k) * (1.0 - w * step(20.5 + t, m.x)));\n' +
+  '  }\n' +
+  '  vec2 d = left > 0.5 ? u_door.xz : u_door.yw, e = vec2(40.5 + 3.0 * t, 13.0 + 3.0 * t);\n' +
+  '  if (d.x > 0.0) glow(o, u_d, (3.0 + 1.75 * t - seg(vec2(m.x, q.y), vec2(21.5, -13.0), vec2(e.x, e.y - 13.0))) * z, 5.0, d.x);\n' +
+  '  if (d.y > 0.0) glow(o, u_d, (3.0 + 1.75 * t - seg(vec2(m.x, q.y), vec2(21.5, 9.0), vec2(e.x, e.y + 9.0))) * z, 5.0, d.y);\n' +
+  '  if (u_lid.x > 0.0) glow(o, u_d, min(min(q.y - 51.0, 62.0 - q.y), (16.0 - (q.y - 51.0) * 0.27273 - m.x) * 0.965) * z, 5.0, u_lid.x);\n' +
+  '  if (u_lid.y > 0.0) glow(o, u_d, min(min(q.y + 41.0 - m.x * m.x * 0.02367, m.x * m.x * 0.02041 - 25.0 - q.y), 13.0 + (q.y + 37.0) * 0.0625 - m.x) * z, 5.0, u_lid.y);\n' +
+  '  o *= u_beat;\n' +
+  '  over(o, u_l, u_line.w * span(p.y, u_line.y, u_line.y + 2.4) * span(p.x, u_line.x, u_line.x + u_line.z));\n' +
+  '  gl_FragColor = o * u_a;\n}\n');
+
+/* what the drive's three numbers stand on: the map or the music steps back, most of all behind them, and a copper line under
+ * each. u_col: where the first one begins, how wide each is, how far it is to the next, how many. Positions are the cluster's own */
+const DARK = make('dark', OVER + SPAN + 'uniform vec4 u_col;\nuniform vec3 u_c;\n' +
+  'void main() {\n' +
+  '  vec2 p = u_r.xy + v_uv * u_r.zw;\n' +
+  '  float r = length((p - vec2(960.0, 268.0)) / vec2(640.0, 170.0)), e = r < 0.62 ? 1.0 - r * 0.09677 : max(0.0, (1.0 - r) * 2.47368);\n' +
+  '  vec4 o = vec4(0.0, 0.0, 0.0, 1.0 - 0.2 * (1.0 - e));\n' +
+  '  float x = p.x - u_col.x, i = floor(x / u_col.z);\n' +
+  '  over(o, u_c, 0.9 * step(0.0, x) * step(i, u_col.w - 0.5) * span(x - i * u_col.z, 0.0, u_col.y) * span(p.y, 330.0, 333.0));\n' +
   '  gl_FragColor = o * u_a;\n}\n');
 
 /* a plain rounded plate, for the number of an exit */
@@ -283,4 +316,4 @@ const LIGHT = make('light', ART + SPAN + GRAIN + 'uniform vec4 u_line, u_beam, u
   '  }\n' +
   '  gl_FragColor = vec4(o, u_line.w * clamp(d + 1.5 - min(u_line.y, 1.0), 0.0, 1.0)) * u_a;\n}\n');
 
-module.exports = { PANEL, CARD, REVS, SCALE, MARK, TRIP, HEAT, SIGN, PLATE, COVER, BAR, CALL, SHADE, BACKDROP, BACK, VEIL, LIGHT };
+module.exports = { PANEL, CARD, REVS, SCALE, HEAT, SIGN, CAR, DARK, PLATE, COVER, BAR, CALL, SHADE, BACKDROP, BACK, VEIL, LIGHT };

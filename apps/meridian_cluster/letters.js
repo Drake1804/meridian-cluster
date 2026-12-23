@@ -37,6 +37,16 @@ class Letters {
     return w;
   }
 
+  /* Moves the pen by px, to the right or, below 0, back to the left. The lettering has characters without a picture for it, one
+   * for each power of two; one more before them turns them round. So one line of text can hold several things, each where it belongs */
+  skip(px) { let s = '', n = Math.abs(Math.round(px)); for (let i = 0; n; i++, n >>= 1) if (n & 1) s += (px < 0 ? this.icon('back') : '') + this.icon('skip' + i); return s; }
+  /* Things in one layer: each [x, set, line], x counted from the layer's left side; with 'right' or 'center' that is where it ends or has its middle */
+  line(parts) {
+    let at = 0, out = '';
+    parts.forEach((p) => { if (!p || !p[2]) return; const w = this.width(p[1], p[2]), x = Math.round(p[3] === 'right' ? p[0] - w : p[3] === 'center' ? p[0] - w / 2 : p[0]); out += this.skip(x - at) + p[2]; at = x + w; });
+    return out;
+  }
+
   /* a line no wider than max: { s, w }. Too long ones end in "…" */
   fit(set, text, max) {
     const key = set + '|' + max + '|' + text, have = this.kept.get(key); if (have) return have;
