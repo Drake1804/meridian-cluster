@@ -21,6 +21,10 @@ const same = (a, b) => a !== '' && a.toLowerCase() === b.toLowerCase();
 const FREQUENCY = /^\W*((FM|AM)\s*)?\d{2,4}([.,]\d{1,2})?\s*(MHz|kHz|FM|AM)?(\s*HD\s?\d?)?\W*$/i;
 const TUNED = /^\W*((FM|AM)\s*\d{2,4}([.,]\d{1,2})?|\d{2,4}([.,]\d{1,2})?\s*(MHz|kHz|FM|AM))(\s*HD\s?\d?)?\W*$/i;      // with its band: "1979" alone is a song
 
+/* covers: a file written this long before a song's name can still be that song's; the phone's and a stick's files have the media engine in
+ * their names; how long a new title waits for its cover, a station's not as long */
+const EARLY = 700, ENGINE = /MediaEngine/i, patience = (s) => (s.radio ? 700 : 1600);
+
 /* what plays: { title, artist, album, radio, key, phone } or null. phone: the phone's player is the source */
 function songOf(menu, player, phone) {
   const M = ['firstLineText', 'secondLineText', 'thirdLineText'].map((k) => clean(get(menu, k)));
@@ -77,6 +81,7 @@ class Media {
     this.menu = this.player = null; this.phone = { title: '', artist: '', album: '', playing: null, time: null, timeAt: 0 };
     this.progress = null; this.progressAt = -1e9; this.movedAt = -1e9;
     this.want = null; this.wantAt = 0; this.wantWall = 0; this.file = null; this.looking = false; this.lookedAt = -1e9; this.found = undefined; this.busy = false;
+    this.past = null; this.shownCover = null;                 // the song before: { wall, radio, cover }; the picture that is up
     this.song = null; this.count = 0;                         // count goes up with every new song, except for the one that was already playing
     this.callState = null; this.callAt = 0; this.since = 0; this.voices = {};
   }
@@ -123,25 +128,27 @@ class Media {
     const now = mono();
     this.subs.forEach((s) => { if (!s.res) return; const on = !!s.res.available; if (on !== s.was) { s.was = on; if (!on) s.clear(); } });
     const s = songOf(this.menu, this.player, this.phone);
-    if ((s && s.key) !== (this.want && this.want.key)) { this.want = s; this.wantAt = now; this.wantWall = Date.now(); this.found = undefined; this.lookedAt = -1e9; }
-    else if (s) this.want = s;
+    if ((s && s.key) !== (this.want && this.want.key)) {
+      if (this.want && now - this.wantAt > 300) this.past = { wall: this.wantWall, radio: this.want.radio, cover: this.found !== undefined };      // shorter: a name still being put together
+      this.want = s; this.wantAt = now; this.wantWall = Date.now(); this.found = undefined; this.early = false; this.lookedAt = -1e9;
+    } else if (s) this.want = s;
     const age = now - this.wantAt, shown = this.song && this.want && this.song.key === this.want.key;
     if (!this.want) { if (this.song && age > 700) this.song = null; return; }                    // a gap between two songs is not the end of the music
     // title, artist and cover change together: a new song waits a moment for them, but not for long
-    if (this.found === undefined && age > 250 && age < 15000 && now - this.lookedAt > (age < 3000 ? 250 : 1000)) this.look();
-    if (!shown && age > 300 && (this.found !== undefined || age > (this.want.radio ? 700 : 1600)) && !this.busy) {
+    if ((this.found === undefined ? age < 15000 : this.early && age < 5000) && age > 250 && now - this.lookedAt > (age < 3000 ? 250 : 1000)) this.look();
+    if (!shown && age > 300 && (this.found !== undefined || age > patience(this.want)) && !this.busy) {
       const first = this.song === null && this.count === 0 && !this.begun; this.begun = true;
       this.song = { key: this.want.key, title: this.want.title, artist: this.want.artist, radio: this.want.radio };
       if (!first) this.count++;
-      this.o.onCover(this.found || null, this.song); this.shownCover = !!this.found;
+      this.shownCover = this.found || null; this.o.onCover(this.shownCover, this.song);
     } else if (shown) {
       this.song.title = this.want.title; this.song.artist = this.want.artist;                    // a station's second line lives
-      if (this.found && !this.shownCover) { this.shownCover = true; this.o.onCover(this.found, this.song); }
+      if (this.found && this.found !== this.shownCover) { this.shownCover = this.found; this.o.onCover(this.found, this.song); }
     }
   }
 
-  /* the newest cover, unless it is the last song's. An album keeps its cover from song to song. All files are looked at: the
-   * folder comes in no order, and the newest can be the last of hundreds */
+  /* the newest cover, for take() to judge. All files are looked at: the folder comes in no order, and the newest can be the last of
+   * hundreds */
   look() {
     if (this.looking || !this.o.dir) return;
     this.looking = true; this.lookedAt = mono(); const want = this.want, dir = this.o.dir;
@@ -150,26 +157,36 @@ class Media {
       names = (e ? [] : names).filter((n) => /\.(jpe?g|png)$/i.test(n)); let left = names.length, best = null;
       if (!left) return done(null);
       names.forEach((n) => fs.stat(path.join(dir, n), (e2, st) => {
-        if (!e2 && st.size > 100 && st.size < 4e6) { const t = st.mtime.getTime(); if (!best || t > best.t) best = { path: path.join(dir, n), t, id: n + '|' + t + '|' + st.size }; }
+        if (!e2 && st.size > 100 && st.size < 4e6) { const t = st.mtime.getTime(); if (!best || t > best.t) best = { path: path.join(dir, n), name: n, t, id: n + '|' + t + '|' + st.size }; }
         if (--left === 0) done(best);
       }));
     });
   }
+  /* The file does not say whose cover it is, only when it was written. After the song's name: this song's. Before it: the last song's
+   * late one or this song's early one, whichever name is nearer. In doubt the title waits as long as it can for a surer one, and one
+   * written after the name still takes its place. An album keeps its cover from song to song. */
   take(f, want) {
-    const old = this.file && this.file.id === f.id, album = want.album && this.file && this.file.album === want.album;
-    if (old && !album) return;
-    if (want.radio && f.t < this.wantWall - 5000) return;
-    if (old && this.file.picture) { this.found = this.file.picture; return; }
+    const F = this.file, P = this.past, old = !!F && F.id === f.id, ahead = this.wantWall - f.t, age = mono() - this.wantAt;
+    if (this.found !== undefined && (old || ahead > 0)) return;
+    if (want.radio && ENGINE.test(f.name) || old && !F.picture) return;                          // the phone's; one that could not be read
+    if (ahead <= 0 && this.song && this.song.key === want.key && Date.now() - f.t < EARLY) { this.lookedAt -= Date.now() - f.t; return; }      // the title is up without it: it can be the next song's, so a moment later
+    if (ahead > 0 && !(old && (F.key === want.key || want.album && F.album === want.album))) {
+      const during = !!P && f.t >= P.wall, near = during && f.t - P.wall >= ahead, open = during && !P.cover && !(P.radio && ENGINE.test(f.name));
+      if (old ? !near || ahead > EARLY : want.radio ? ahead > 5000 || !!P && !near : open && !near) return;
+      if ((old || open) && age < patience(want) - 300) return;
+    }
+    this.early = ahead > 0;
+    if (old) { F.key = want.key; this.found = F.picture; return; }
     this.busy = true;
     fs.readFile(f.path, (e, buf) => {
       const t0 = mono();
       try {
         if (e) throw e;
-        const p = jpeg.decode(buf);
-        this.file = { id: f.id, album: want.album, picture: p };
+        const again = F && F.picture && F.bytes.equals(buf), p = again ? F.picture : jpeg.decode(buf);      // written once more: the same picture
+        this.file = { id: f.id, key: want.key, album: want.album, picture: p, bytes: buf };
         if (this.want && this.want.key === want.key) this.found = p;
         this.once('cover', 'cover ' + p.width + ' x ' + p.height + ', decoded in ' + Math.round(mono() - t0) + ' ms');
-      } catch (err) { this.file = { id: f.id, album: want.album, picture: null }; this.once('bad cover', 'a cover could not be read: ' + (err && err.message || err)); }
+      } catch (err) { this.file = { id: f.id, key: want.key, album: want.album, picture: null }; this.once('bad cover', 'a cover could not be read: ' + (err && err.message || err)); }
       this.busy = false;
     });
   }

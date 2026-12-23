@@ -97,7 +97,7 @@ class Car {
     if (this.sent.songId !== id) {
       this.sent.songId = id; this.songId++;
       if (this.o.coverDir && s.art !== undefined && !this.missing.cover) {
-        const from = path.join(__dirname, 'covers', s.art + '.jpg'), to = path.join(this.o.coverDir, 'cover_' + (s.radio ? 'TUNER' : 'CARPLAY') + '_' + this.songId + '.jpg');
+        const from = path.join(__dirname, 'covers', s.art + '.jpg'), to = path.join(this.o.coverDir, 'cover_' + (s.radio ? 'TUNER' : 'MGU_MediaEngineWifi') + '_' + this.songId + '.jpg');
         try { fs.writeFileSync(to, fs.readFileSync(from)); } catch (e) { /* made by the bake page */ }
       }
     }

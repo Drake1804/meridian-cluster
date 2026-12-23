@@ -18,6 +18,7 @@ const { wayTo } = require('../apps/meridian_cluster/turns');
 const { Feed } = require('../apps/meridian_cluster/feed');
 const { backdrop, W: BW, H: BH } = require('../apps/meridian_cluster/backdrop');
 const jpeg = require('../apps/meridian_cluster/jpeg');
+const { Media } = require('../apps/meridian_cluster/media');
 
 const PORT = Number(process.env.BENCH_PORT) || 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
@@ -291,6 +292,45 @@ test('songs: the newest cover, in a folder full of old ones', async () => {
     old.forEach((f) => { fs.copyFileSync(path.join(__dirname, 'covers', '0.jpg'), f); fs.utimesSync(f, t, t); });
     for (const k of [2, 1]) { await still(Object.assign({ song: song('Song ' + k, 'A', { art: k }) }, ALONE)); await reads({ 'big.title': 'Song ' + k }); await isBehind(k); }
   } finally { old.forEach((f) => fs.unlinkSync(f)); }
+});
+/* Which song a cover goes to. A line is what happens, [ms, a station or song] or [ms, 'phone' | 'tuner', cover], and then every title and cover the
+ * driver sees. All lines run at the same time, on the real clock. */
+const at = (t, album) => ({ uiType: 'TWO_LINES', firstLineText: t, firstLineType: 'TITLE', secondLineText: album || '', secondLineType: 'ALBUM' }), tuned = (t) => ({ uiType: 'THREE_ROWS_TEXT', firstLineText: t, secondLineText: 'FM' });
+const WHOSE = [
+  ['a station without one, the next one\'s 400 ms before its name', [[0, tuned('KEXP')], [1200, 'tuner', 4], [1600, tuned('Harbor')]], 'KEXP -, Harbor 4'],
+  ['a station without one, the next one\'s 150 ms before its name', [[0, tuned('KEXP')], [2050, 'tuner', 4], [2200, tuned('Harbor')]], 'KEXP -, Harbor 4'],
+  ['a song without one, the next one\'s 400 ms before its name', [[0, at('A')], [3000, 'phone', 1], [3400, at('B')]], 'A -, B 1'],
+  ['the phone connects while a station plays', [[0, tuned('KEXP')], [3000, 'phone', 1], [6000, at('B')]], 'KEXP -, B 1'],
+  ['a song, a station without one, the song again', [[0, at('A')], [200, 'phone', 1], [2000, tuned('KEXP')], [4500, at('A')]], 'A 1, KEXP -, A 1'],
+  ['a quick skip, the first one\'s just before it', [[0, at('A')], [900, 'phone', 1], [960, at('B')], [1500, 'phone', 2]], 'B 2'],
+  ['a quick skip, the first one\'s already up', [[0, at('A')], [500, 'phone', 1], [900, at('B')], [1500, 'phone', 2]], 'A 1, B 2'],
+  ['a song without one after a song with one', [[0, at('A')], [300, 'phone', 1], [2500, at('B')]], 'A 1, B -'],
+  ['a song without one after a late one', [[0, at('A')], [2500, 'phone', 1], [5000, at('B')]], 'A -, A 1, B -'],
+  ['always before the name', [[0, 'phone', 1], [300, at('A')], [3000, 'phone', 2], [3300, at('B')], [6000, 'phone', 3], [6300, at('C')]], 'A 1, B 2, C 3'],
+  ['one album, one file', [[0, at('A', 'X')], [300, 'phone', 1], [2500, at('B', 'X')]], 'A 1, B 1'],
+  ['one album, the file written again', [[0, at('A', 'X')], [300, 'phone', 1], [2500, at('B', 'X')], [3100, 'phone', 1]], 'A 1, B 1'],
+  ['written again, then a station without one', [[0, at('A')], [300, 'phone', 1], [4000, 'phone', 1], [6000, tuned('KEXP')]], 'A 1, KEXP -'],
+  ['as in most cars, 240 ms after the name', [[0, at('A')], [240, 'phone', 1], [2500, at('B')], [2740, 'phone', 2]], 'A 1, B 2']
+];
+test('covers: every one goes to its own song', async () => {
+  const files = [0, 1, 2, 3, 4].map((n) => fs.readFileSync(path.join(__dirname, 'covers', n + '.jpg'))), print = (p) => p.width + '|' + Buffer.from(p.data).slice(4000, 4400).toString('hex'), prints = files.map((b) => print(jpeg.decode(b)));
+  const tmp = (await call('GET', '/state')).tmp;
+  const bad = (await Promise.all(WHOSE.map(async (c, i) => {
+    const dir = path.join(tmp, 'whose' + i), seen = []; let say = null, n = 0; fs.mkdirSync(dir);
+    const m = new Media({ dir, log: { info() {}, warn() {} }, signals: { watch: (iface, inst, h) => { if (iface === I.hmi) say = h.playerMetadata; return { available: true, shutdown() {} }; } }, onCover: (p, s) => seen.push(s.title + ' ' + (p ? prints.indexOf(print(p)) : '-')) });
+    m.start(); await wait(20);
+    c[1].forEach((e) => setTimeout(() => { if (typeof e[1] === 'string') fs.writeFileSync(path.join(dir, 'cover_' + (e[1] === 'phone' ? 'MGU_MediaEngineWifi_' : 'TUNER_') + (++n) + '.jpg'), files[e[2]]); else say(e[1]); }, e[0]));
+    for (const end = Date.now() + c[1][c[1].length - 1][0] + 3400; Date.now() < end;) { m.tick(); await wait(100); }
+    m.stop(); return seen.join(', ') === c[2] ? '' : c[0] + ': ' + seen.join(', ') + ' instead of ' + c[2];
+  }))).filter((s) => s);
+  if (bad.length) throw new Error(bad.join('\n      '));
+});
+test('cover behind the music: the next station\'s, there before its name', async () => {
+  const dir = path.join((await call('GET', '/state')).tmp, 'covers'), on = (title, artist) => still(Object.assign({ song: { title, artist, len: 0, at: 0, art: undefined, radio: true } }, ALONE));
+  fs.readdirSync(dir).forEach((f) => fs.utimesSync(path.join(dir, f), Date.now() / 1000 - 3600, Date.now() / 1000 - 3600));      // nothing new for KEXP
+  await on('KEXP', '90.3 FM'); await reads({ 'big.title': 'KEXP', 'on.back': null }, 6000);
+  fs.writeFileSync(path.join(dir, 'cover_TUNER_early.jpg'), fs.readFileSync(path.join(__dirname, 'covers', '4.jpg'))); await wait(400);
+  await on('Harbor Radio', '98.1 FM'); await reads({ 'big.title': 'Harbor Radio', 'on.back': true }, 4000); await stays('the cover of Harbor Radio', (s) => s.on.back, 3000); await isBehind(4);
 });
 test('cover behind the music: none, a call, radio, paused', async () => {
   await still(Object.assign({}, ALONE)); await reads({ 'on.back': true }, 4000); await still(Object.assign({ call: { name: 'Anna Berg', t: -1 } }, ALONE)); await reads({ 'big.title': 'Anna Berg', 'big.sub': ['Incoming call', 'dim'], 'on.back': null }, 4000); await still(Object.assign({ call: null }, ALONE)); await reads({ 'on.back': true, 'big.sub': ['Mira Holt', 'soft'] }, 4000);
