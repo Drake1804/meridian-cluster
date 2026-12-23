@@ -80,7 +80,7 @@ class Car {
     put('condition', 200, I.cond, 'VehicleCondition', { statusConditionVehicle: t.condition });
     put('gear', 100, I.info, 'statusGearboxDrive', { statusActualGearDrive: t.gear === 'P' ? 'N_OR_P' : 'G' + t.gear.slice(1), statusActualStageDrive: t.gear[0] });
     put('fuel', 1000, I.kombi, 'statusRangeTankStatus', { fluidLevelFuelTank: r(t.fuel * 83), range: r(t.rangeKm) });
-    put('average', 5000, I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: r(t.eco * 10), statusUnitOfMeasurementConsumptionBC: 3, speedAverage1BC1: 310 });
+    put('average', 5000, I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: r(t.eco * 10), statusUnitOfMeasurementConsumptionBC: 'VERBRAUCH_IN_MPG_US', speedAverage1BC1: 310 });
     put('mode', 300, I.fes, 'statusFESVehicleDynamicSwitchHMI', { actualValueModeDrivingExperience: t.mode });
     const c = t.cruise, code = c ? ((c & 15) << 8) | (c >> 4) : 0;
     put('cruise', 200, I.fasus, 'displayDriverAssistenceSystemLongitudinalGuidance', { activeFunctionDriverAssistenceSystemLDM: c ? 'XCC_AKTIV' : 'KEINE_LAENGSDYNAMIKFUNKTION_AKTIV', displayXCC: c ? (t.cruiseOn === false ? 48 : 56) : 0, displayRequestSpeed: c ? (t.cruiseOn === false ? 6 : 10) : 0, valueRequestSpeed: code });

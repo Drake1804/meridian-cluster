@@ -1,12 +1,12 @@
 # Meridian
 
-A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets most of the screen. Speed and revs sit on two glass panels in the lower corners, with oil and water temperature under the revs. The song, the next turn and calls come and go around them.
+A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets most of the screen. Speed and revs sit on two glass panels in the lower corners, with range and fuel use under the speed, and oil and water temperature under the revs. The song, the next turn and calls come and go around them.
 
 ![Meridian with a route](docs/meridian.jpg)
 
 It runs in one car so far, an X5 xDrive40i. The pictures are from the test bench, with an invented map and invented songs.
 
-![Six states: with a route, without one, before the phone connects, cold engine, over the limit, on a call](docs/states.jpg)
+![Six states: with a route, without one, before the phone connects, cold engine, over the limit with cruise control, on a call](docs/states.jpg)
 
 ## Into the car
 

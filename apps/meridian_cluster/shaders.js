@@ -141,12 +141,12 @@ const MARK = make('mark', OVER + SPAN + ART + 'uniform vec3 u_ci, u_cn, u_cf, u_
   '  over(o, u_cf, y * span(p.x, u_line.x, u_line.x + u_fill));\n' +
   '  gl_FragColor = o * u_a;\n}\n');
 
-/* three names and three lines: what the foot line counts while no phone is there */
+/* two names and two lines: what the foot line counts while no phone is there */
 const TRIP = make('trip', OVER + SPAN + ART + 'void main() {\n' +
   '  vec2 p = v_uv * u_r.zw;\n' +
   '  vec4 o = vec4(0.0);\n' +
   '  over(o, vec3(0.5765, 0.6275, 0.6902), art(p));\n' +
-  '  float k = p.x - 2.0, i = clamp(floor(k / 180.0), 0.0, 2.0);\n' +
+  '  float k = p.x - 2.0, i = clamp(floor(k / 180.0), 0.0, 1.0);\n' +
   '  over(o, vec3(1.0), 0.3 * span(p.y, 64.0, 66.4) * span(k - i * 180.0, 0.0, 154.0));\n' +
   '  gl_FragColor = o * u_a;\n}\n');
 

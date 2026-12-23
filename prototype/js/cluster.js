@@ -282,7 +282,7 @@
   const sweepOf = (b) => (b < 2.3 ? Math.sin(Math.PI * k01((b - 0.75) / 1.45)) : 0);
 
   /* ---------- small widgets: picture, name, value, all on a thin line ---------- */
-  const COL = { a: 112, b: 310, c: 1480, d: 1662, w: 166 };               // four columns, shared by the panels and the foot line
+  const COL = { a: 112, b: 294, c: 1480, d: 1662, w: 166 };               // four columns, shared by the panels and the foot line
   const ROW = { panel: 595, foot: 698 };                                   // baselines of the values
   function widget(ctx, o) {                                                // x y icon name num unit col quiet w
     const c = o.col || C.ink, q = o.col || C.soft, x = o.x, y = o.y;
@@ -308,7 +308,7 @@
     ctx.fillStyle = '#04060b'; slab(ctx, mx - 5.5, y - 5.5, 12, 14); ctx.fill(); ctx.fillStyle = col || C.ink; slab(ctx, mx - 2.5, y - 5.5, 6, 14); ctx.fill();
   }
 
-  /* left panel: speed and limit, below them range and set speed */
+  /* left panel: speed, set speed and limit, below them range and fuel use */
   Theme.prototype.road = function (ctx, m, txt) {
     const k = this.k, fast = ease(k.fast), base = 522;
     ctx.save(); ctx.globalAlpha = txt;
@@ -318,9 +318,9 @@
     const low = m.fuel < 0.13, y = ROW.panel;
     widget(ctx, { x: COL.a, y, icon: 'fuel', name: 'Range', num: String(Math.round(m.range)), unit: m.us ? 'mi' : 'km', col: low ? C.amber : null });
     rule(ctx, COL.a, y, COL.w, 'rgba(255,255,255,.2)', 3); rule(ctx, COL.a, y, COL.w * k01(m.fuel), low ? C.amber : C.ink, 3);
-    if (k.cruise > 0) {
-      ctx.globalAlpha = txt * ease(k.cruise);
-      widget(ctx, { x: COL.b, y, icon: 'cruise', name: 'Set', num: String(m.cruise), unit: '', col: C.green }); rule(ctx, COL.b, y, 130, C.green, 3);
+    widget(ctx, { x: COL.b, y, name: 'Average', num: m.eco, unit: m.us ? 'mpg' : 'l/100 km' }); rule(ctx, COL.b, y, 154, 'rgba(255,255,255,.2)', 3);
+    if (k.cruise > 0) {                                                    // over the unit, which is its own as well
+      ctx.globalAlpha = txt * ease(k.cruise); icon(ctx, 'cruise', 344, 424, 44, C.green); value(ctx, String(m.cruise), '', 347, 491, 33, C.green);
     }
     ctx.restore();
   };
@@ -425,7 +425,7 @@
       if (m.hasMap || this.mapAlpha > 0.5) this.song(ctx, m, show * this.mapAlpha);
       if (this.noMap > 0) {
         ctx.globalAlpha = show * this.noMap;
-        const s = [['Trip', m.trip, m.us ? 'mi' : 'km'], ['Average', m.eco, m.us ? 'mpg' : 'l/100 km'], ['Driving time', m.tripTime, 'min']];
+        const s = [['Trip', m.trip, m.us ? 'mi' : 'km'], ['Driving time', m.tripTime, 'min']];
         s.forEach((p, i) => { const x = 650 + i * 180; widget(ctx, { x, y, name: p[0], num: p[1], unit: p[2] }); rule(ctx, x, y, 154, LINE); });
       }
     }

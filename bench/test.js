@@ -42,7 +42,7 @@ async function reads(w, ms) {
   let bad = []; try { return await until('', (s) => { bad = fits(s, w); return !bad.length; }, ms); } catch (e) { throw new Error('should be ' + bad.map((k) => k + ' = ' + (w[k] instanceof RegExp || typeof w[k] === 'function' ? String(w[k]) : JSON.stringify(w[k]))).join(', ') + e.message.slice(e.message.indexOf('\n'))); }
 }
 const HOLE = '1190,660,260,60', BOX = '640,606,540,114', WIDE = '144,0,1632,656', SMALL = '416,88,1088,480';
-const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: null, driving: null,
+const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: ['24.8 mpg', 'ink'], driving: null,
   'big.title': null, 'big.sub': null, 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['Mira Holt', 'dim'], arrow: '<turnR>', dist: '400 ft', exit: null, road: 'Harbor Ave', arrive: /^1?\d:\d\d$/, left: /^12 min · 8\.\d mi$/, flag: '<flag>', map: true, shown: true, window: WIDE, made: '1632,656', holes: HOLE, 'dial.lim': 13, 'dial.live': 1, 'dial.grow': 1 };
 const SETTLED = Object.assign({ quiet: (ms) => ms > 1500 }, DRIVE);                       // and the app, which looks about once a second, knows the map's last word
 const NOTHING = { theme: false, holes: '' };
@@ -61,13 +61,13 @@ test('start: off in the settings, then the button', async () => {
 /* ---------- settings ---------- */
 test('units: all of them metric, and so is the phone', async () => {
   await set(METRIC); await car({ set: { us: false } }); await still({ limit: 50, eco: 24.8 });
-  await reads({ speed: '48', unit: 'km/h', limit: '50', range: '502 km', oil: '101°C', water: '95°C', outside: '6°C', dist: '130 m', left: /^12 min · 13\.\d km$/, date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ });
+  await reads({ speed: '48', unit: 'km/h', limit: '50', range: '502 km', oil: '101°C', water: '95°C', outside: '6°C', average: '9.5 l/100 km', dist: '130 m', left: /^12 min · 13\.\d km$/, date: /^[A-Z][a-z]{2} \d+ [A-Z][a-z]{2}$/ });
   await still({ limit: 120, map: false, phone: false, eco: 9.5 }); await reads({ limit: '120', average: '25 l/100 km', trip: / km$/, driving: / min$/ }, 8000);
   await still({ limit: 50, map: false, phone: false, eco: 24 }); await reads({ average: '9.8 l/100 km' }, 8000);
 });
 test('units: each on its own', async () => {
-  const us = { speed: '30', unit: 'mph', limit: '30', range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', dist: '400 ft', left: DRIVE.left, date: DRIVE.date };
-  for (const [key, w] of [['unit_speed', { speed: '48', unit: 'km/h' }], ['unit_distance', { range: '502 km', dist: '120 m', left: /^12 min · 13\.\d km$/ }], ['unit_temp', { oil: '101°C', water: '95°C', outside: '6°C' }], ['unit_fuel', {}]]) {
+  const us = { speed: '30', unit: 'mph', limit: '30', range: '312 mi', oil: '214°F', water: '203°F', outside: '43°F', average: '24.8 mpg', dist: '400 ft', left: DRIVE.left, date: DRIVE.date };
+  for (const [key, w] of [['unit_speed', { speed: '48', unit: 'km/h' }], ['unit_distance', { range: '502 km', dist: '120 m', left: /^12 min · 13\.\d km$/ }], ['unit_temp', { oil: '101°C', water: '95°C', outside: '6°C' }], ['unit_fuel', { average: '9.5 l/100 km' }]]) {
     await set({ [key]: 'metric' }); await reads(Object.assign({}, us, w)); await set({ [key]: 'us' }); await reads(us);
   }
   await set({ unit_speed: 'metric' }); await still({ kmh: 60, limit: 30 }); await reads({ speed: ['63', 'amber'], limit: '30' }); await still({ kmh: 47, limit: 30 }); await reads({ speed: ['50', 'ink'] }); await set({ unit_speed: 'us' });      // the sign says 30 miles an hour
@@ -179,8 +179,20 @@ test('speed: over the limit, and through a hundred', async () => {
   await still({ kmh: 60, limit: 30 }); await reads({ speed: ['39', 'amber'] }); await still({ kmh: 47, limit: 30 }); await reads({ speed: ['31', 'ink'] });
   await still({ kmh: 160, limit: 0, rpm: 3000 }); await reads({ speed: '103', limit: '30' }); await still({ kmh: 0 }); await reads({ speed: '0' });
 });
-test('cruise control', async () => { await still({ cruise: 45 }); await reads({ cruise: ['45', 'green'] }); await still({ cruise: 45, cruiseOn: false }); await reads({ cruise: ['45', 'dim'] }); await still({ cruise: 0 }); await reads({ cruise: null }); });
-test('a tank that runs low', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'] }); await still({ fuel: 0.14 }); await reads({ range: ['312 mi', 'ink'] }); });
+test('cruise control', async () => { await still({ cruise: 45 }); await reads({ cruise: ['45', 'green'], unit: 'mph', range: '312 mi', average: '24.8 mpg' }); await still({ cruise: 45, cruiseOn: false }); await reads({ cruise: ['45', 'dim'] }); await still({ cruise: 0 }); await reads({ cruise: null }); });
+test('fuel use, in whatever unit the car counts', async () => {
+  const says = (n, unit) => car({ raw: [[I.kombi, 'statusBordcomputerAverage', { consumptionAverage1BC1: n, statusUnitOfMeasurementConsumptionBC: unit }]] }); await car({ set: { missing: { average: true } } });
+  for (const [n, unit, us, metric] of [[231, 'VERBRAUCH_IN_MPG_US', '23.1 mpg', '10.2 l/100 km'], [118, 'VERBRAUCH_IN_L_S_100KM', '19.9 mpg', '11.8 l/100 km'], [300, 'VERBRAUCH_IN_MPG_UK', '25.0 mpg', '9.4 l/100 km'], [80, 'VERBRAUCH_IN_KM_S_L', '18.8 mpg', '12.5 l/100 km'], [274, 3, '27.4 mpg', '8.6 l/100 km'], [135, 1, '17.4 mpg', '13.5 l/100 km']]) {
+    await says(n, unit); await reads({ average: us }); await set({ unit_fuel: 'metric' }); await reads({ average: metric }); await set({ unit_fuel: 'us' }); await reads({ average: us });
+  }
+  for (const [n, unit] of [[4093, 'VERBRAUCH_IN_MPG_US'], [0, 'VERBRAUCH_IN_MPG_US'], [231, 'SIGNAL_UNGUELTIG'], [231, undefined]]) { await says(n, unit); await reads({ average: null, range: '312 mi' }); await says(231, 'VERBRAUCH_IN_MPG_US'); await reads({ average: '23.1 mpg' }); }
+});
+test('left panel: the longest values have room', async () => {
+  const room = (s) => { if (s.cut) throw new Error('cut: ' + s.cut); };
+  await still({ kmh: 201, cruise: 125, limit: 70, eco: 199.9, rangeKm: 1005 }); room(await reads({ speed: '129', cruise: '125', limit: '70', average: '199.9 mpg', range: '624 mi' }, 9000));
+  await set(METRIC); await car({ set: { us: false } }); await still({ kmh: 201, cruise: 200, limit: 130, eco: 18.9, rangeKm: 1005 }); room(await reads({ speed: '208', cruise: '200', limit: '130', average: '12.4 l/100 km', range: '1005' }, 9000));
+});
+test('a tank that runs low', async () => { await still({ fuel: 0.12 }); await reads({ range: ['312 mi', 'amber'], average: ['24.8 mpg', 'ink'] }); await still({ fuel: 0.14 }); await reads({ range: ['312 mi', 'ink'] }); });
 test('ice on the road', async () => { await still({ out: 2.5 }); await reads({ outside: [/3[67]°F/.test('37°F') ? '37°F' : '36°F', 'ice'] }); await still({ out: -8 }); await reads({ outside: ['18°F', 'ice'] }); await still({ out: 21 }); await reads({ outside: ['70°F', 'ink'] }); });
 
 /* ---------- phone, map, turns ---------- */
@@ -246,7 +258,7 @@ test('trouble: the app crashes', async () => { await app({ crash: true }); await
 /* what the driver misses when the car does not have a kind of signal. "": nothing at all */
 const CARD = { dist: null, road: null, arrow: null, arrive: null, left: null, flag: null };
 const LACKS = {
-  'vehicle.CDS': { oil: null, water: null, 'dial.live': 0.4, 'dial.lim': 13 }, 'vehicle.Vehicle2': NOTHING, EnvironmentalInformation: { outside: null }, VehicleCondition: {}, VehicleInformation: {}, KombiIF: { range: null }, 'drivingexcitement.FES': {}, ResetLogic: {}, FASuS: {}, 'dass.TrafficSignRecognition': {},
+  'vehicle.CDS': { oil: null, water: null, 'dial.live': 0.4, 'dial.lim': 13 }, 'vehicle.Vehicle2': NOTHING, EnvironmentalInformation: { outside: null }, VehicleCondition: {}, VehicleInformation: {}, KombiIF: { range: null, average: null }, 'drivingexcitement.FES': {}, ResetLogic: {}, FASuS: {}, 'dass.TrafficSignRecognition': {},
   SignRecognitionFrontCamera: { limit: null, 'on.sign': null }, CheckControlMaster: {}, KombiInterface_2: {}, 'guiding.Guidance': CARD, GuidanceEventList: CARD, ProjectedModeGuiding: {}, CarPlayManager: (s) => true, HmiMediaState: (s) => true, MediaPlayer: (s) => true, ConnectivityAggregator: {}, VoiceCall: {} };
 Object.keys(spec.interfaces || spec.signals).forEach((iface) => {
   const key = Object.keys(LACKS).filter((k) => iface.endsWith(k))[0];

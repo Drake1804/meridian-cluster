@@ -1,8 +1,13 @@
-A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets most of the screen, speed and revs sit on two glass panels, with oil and water temperature under the revs. The song, the next turn and calls come and go around them.
+A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets most of the screen, speed and revs sit on two glass panels, with range and fuel use under the speed, and oil and water temperature under the revs. The song, the next turn and calls come and go around them.
 
 ![Meridian with a route](https://raw.githubusercontent.com/Drake1804/meridian-cluster/main/docs/meridian.jpg)
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
+
+**New in 0.1.4**
+
+- **Fuel use next to the range.** It is the average of the car's trip computer, in mpg or l/100 km.
+- **Cruise control's set speed moved up**, to the right of the speed. It used to be where the fuel use is now.
 
 **New in 0.1.3**
 

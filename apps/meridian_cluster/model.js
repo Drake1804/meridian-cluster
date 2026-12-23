@@ -20,6 +20,8 @@ const k01 = (v) => clamp(v, 0, 1);
 const mix = (a, b, k) => a + (b - a) * k;
 const blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k01(k)));
 const two = (n) => (n < 10 ? '0' : '') + n;
+/* fuel use as text, from liters per 100 km. Just after a reset it can be absurd: then it stops at what the panel has room for */
+const burn = (l, us) => (us ? Math.min(235.215 / l, 199.9).toFixed(1) : l < 19.95 ? l.toFixed(1) : String(Math.round(Math.min(l, 99))));
 const mmss = (s) => { s = Math.max(0, Math.floor(s)); return s >= 3600 ? Math.floor(s / 3600) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60) : Math.floor(s / 60) + ':' + two(s % 60); };
 
 /* BMW's own displays, the head-up display too, show a little more than the true speed the car reports */
@@ -102,6 +104,7 @@ class Model {
     // left panel
     const part = c.liters === null ? null : k01(c.liters / TANK), low = part !== null && part < 0.13;
     V.range = c.rangeKm === null ? null : { num: String(Math.round(us.distance ? c.rangeKm / MILE : c.rangeKm)), fill: part, low };
+    V.fuel = c.average === null ? null : burn(c.average, us.fuel);
     const setUs = F.cruiseIn(us.speed);
     V.cruise = c.cruise ? { num: String(Math.round(setUs === us.speed ? c.cruise.set : us.speed ? c.cruise.set / MILE : c.cruise.set * MILE)), on: c.cruise.on } : null;
 
@@ -114,7 +117,7 @@ class Model {
     // foot line
     const out = this.quiet('out', c.outside, 1), t = this.clock(wall);
     V.outside = out === null ? null : { num: deg(out), icy: out <= 3 }; V.time = t.time; V.date = t.date;
-    V.trip = [far(F.trip.km), c.average === null ? '' : us.fuel ? (235.215 / c.average).toFixed(1) : c.average < 19.95 ? c.average.toFixed(1) : String(Math.round(c.average)), String(Math.floor(F.trip.ms / 60000))];
+    V.trip = [far(F.trip.km), String(Math.floor(F.trip.ms / 60000))];
     V.message = on('messages') && F.messages.on();
 
     // the phone's map
@@ -149,4 +152,4 @@ class Model {
   }
 }
 
-module.exports = { Model, UNITS, heat, light, allowed, asBmw, mmss, OIL, WATER, FREE, COLORS: { ICE, SILVER, COPPER, AMBER, RED } };
+module.exports = { Model, UNITS, heat, light, allowed, asBmw, burn, mmss, OIL, WATER, FREE, COLORS: { ICE, SILVER, COPPER, AMBER, RED } };

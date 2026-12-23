@@ -14,6 +14,7 @@ const CDS = 'de.bmw.infotainment.vehicle.CDS', V2 = 'de.bmw.infotainment.vehicle
 /* ---------- reading one value ---------- */
 const num = (v) => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : null; };
 const get = (o, k) => (o !== null && typeof o === 'object' ? o[k] : undefined);
+const NONE = 4093;                                           // range and average come in 12 bits: from here on they mean "nothing to say"
 const scaled = (v, factor, none) => { const n = num(v); return n === null || n < 0 || n >= none ? null : n * factor; };
 
 const CONDITION = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5, PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
@@ -28,13 +29,13 @@ const read = {
   condition: (v) => { const c = get(v, 'statusConditionVehicle'), n = CONDITION[c] || num(c); return n === null || n < 1 || n >= 15 ? null : n; },
   stage: (v) => { const s = get(v, 'statusActualStageDrive'); return typeof s === 'string' && /^[PRND]$/.test(s) ? s : STAGE[num(s)] || null; },
   liters: (v) => { const n = num(get(v, 'fluidLevelFuelTank')); return n === null || n < 0 || n > 150 ? null : n; },
-  rangeKm: (v) => { const n = num(get(v, 'range')); return n === null || n < 0 || n >= 4095 ? null : n; },
-  /* the trip computer's average, whatever unit it is in, as liters per 100 km */
+  rangeKm: (v) => { const n = num(get(v, 'range')); return n === null || n < 0 || n >= NONE ? null : n; },
+  /* the trip computer's average, whatever unit it is in, as liters per 100 km. Cars name the unit, VERBRAUCH_IN_MPG_US, or give its number */
   average: (v) => {
-    const raw = num(get(v, 'consumptionAverage1BC1')), unit = num(get(v, 'statusUnitOfMeasurementConsumptionBC'));
-    if (raw === null || raw <= 0 || raw >= 4095) return null;
+    const raw = num(get(v, 'consumptionAverage1BC1')), unit = String(get(v, 'statusUnitOfMeasurementConsumptionBC')).toUpperCase();
+    if (raw === null || raw <= 0 || raw >= NONE) return null;
     const x = raw * 0.1;
-    return unit === 1 ? x : unit === 2 ? 282.481 / x : unit === 3 ? 235.215 / x : unit === 4 ? 100 / x : null;
+    return /^1$|100_?KM$/.test(unit) ? x : /^2$|MPG_?UK$/.test(unit) ? 282.481 / x : /^3$|MPG_?US$/.test(unit) ? 235.215 / x : /^4$|KM_?S?_?L$/.test(unit) ? 100 / x : null;
   },
   /* sport, calm, or null while the car gives no mode */
   mode: (v) => {
@@ -137,7 +138,7 @@ class Feed {
 
   /* for the app's page: what has come from the car since the app runs, and what has not */
   report() {
-    const names = [['speed', 'speed.statusCarSpeed2'], ['revs', 'engine.statusEngineSpeed2'], ['oil and water', 'engine.statusEngineTemperature'], ['outside', 'outside.ExteriorTemperature'], ['fuel', 'fuel.statusRangeTankStatus'], ['average', 'fuel.statusBordcomputerAverage'],
+    const names = [['speed', 'speed.statusCarSpeed2'], ['revs', 'engine.statusEngineSpeed2'], ['oil and water', 'engine.statusEngineTemperature'], ['outside', 'outside.ExteriorTemperature'], ['range', 'fuel.statusRangeTankStatus'], ['fuel use', 'fuel.statusBordcomputerAverage'],
       ['car on or off', 'condition.VehicleCondition'], ['drive mode', 'mode.statusFESVehicleDynamicSwitchHMI'], ['cruise control', 'cruise.displayDriverAssistenceSystemLongitudinalGuidance'], ['speed limit', 'camera.TrafficSignRecognitionFrontCamera'], ['BMW messages', 'messages.basicList'], ['arrival', 'route.finalDestinationInfo']];
     const got = names.filter((n) => this.said[n[1]]).map((n) => n[0]);
     return { got, not: names.map((n) => n[0]).filter((n) => got.indexOf(n) < 0) };

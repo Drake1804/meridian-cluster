@@ -123,9 +123,10 @@
     g.lineWidth = 2.4; g.beginPath(); g.moveTo(19.4, 16); g.lineTo(21.6, 16); g.quadraticCurveTo(23.4, 16, 23.4, 18); g.lineTo(23.4, 22.6); g.quadraticCurveTo(23.4, 25.2, 25.6, 25.2); g.quadraticCurveTo(27.8, 25.2, 27.8, 22.6); g.lineTo(27.8, 11.6); g.lineTo(23.2, 6.8); g.stroke(); return l; };
   // widget heads: a 44 px icon at 1,11 and its name from x 55 on baseline 20
   const tall = (name, icon, label) => cell(name, 140, 56, (c) => { c.translate(0, 10); if (icon === 'fuel') { c.imageSmoothingQuality = 'high'; c.drawImage(pump(), 1, 1, 44, 44); } else draw32(c, 1, 1, 44, '#fff', ICON[icon]); words(c, label, 55, 10, 500, 22); });
-  tall('range', 'fuel', 'Range'); tall('set', 'cruise', 'Set'); tall('outside', 'outside', 'Outside'); tall('icy', 'flake', 'Outside');
+  tall('range', 'fuel', 'Range'); tall('outside', 'outside', 'Outside'); tall('icy', 'flake', 'Outside');
+  cell('average', 120, 28, (c) => words(c, 'Average', 2, 20, 500, 22)); cell('set', 46, 46, (c) => draw32(c, 1, 1, 44, '#fff', ICON.cruise));
   cell('oil', 50, 50, (c) => draw32(c, 1, 1, 48, '#fff', ICON.oil)); cell('water', 50, 50, (c) => draw32(c, 1, 1, 48, '#fff', ICON.water));
-  cell('trip', 520, 26, (c) => { ['Trip', 'Average', 'Driving time'].forEach((s, i) => words(c, s, 2 + i * 180, 19, 500, 22)); });
+  cell('trip', 340, 26, (c) => { ['Trip', 'Driving time'].forEach((s, i) => words(c, s, 2 + i * 180, 19, 500, 22)); });
   cell('limit', 56, 30, (c) => { words(c, 'SPEED', 28, 12, 700, 14, false, 'center'); words(c, 'LIMIT', 28, 26, 700, 14, false, 'center'); });
   cell('revs', 392, 30, (c) => { for (let v = 1; v <= 7; v++) words(c, String(v), 25 + (v - 1) * 57, 25, 500, 27, true, 'center'); });
   const phone = (name, r) => { const n = Math.ceil(r * 1.6 / 2) * 2; cell(name, n, n, (c) => { handset(c, n / 2, n / 2, r, 'rgba(0,0,0,0)', '#fff'); }); };

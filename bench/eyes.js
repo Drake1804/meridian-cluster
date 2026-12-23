@@ -11,8 +11,8 @@ const atlas = require(path.join(A, 'art', 'atlas.json'));
 
 /* the app makes its layers in a fixed order: the same theme, made here without a connection, gives the names */
 const T = new Theme({ app: 'eyes', socket: '/none', atlas, log: { info() {}, warn() {}, error() {} } });
-const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, date: T.date, time: T.time, hint: T.hint,
-  trip: T.trip[0], average: T.trip[1], driving: T.trip[2], 'big.title': T.quiet.title, 'big.sub': T.quiet.sub, 'big.at': T.quiet.at, 'big.left': T.quiet.left, 'foot.title': T.foot.title, 'foot.sub': T.foot.sub, 'card.title': T.card.title, 'card.sub': T.card.sub,
+const LINES = { speed: T.number, unit: T.unit, limit: T.limit, range: T.rangeN, average: T.fuelN, cruise: T.cruiseN, oil: T.oil.num, water: T.water.num, flake: T.flake, ready: T.G.ready.layers[0], outside: T.outsideN, date: T.date, time: T.time, hint: T.hint,
+  trip: T.trip[0], driving: T.trip[1], 'big.title': T.quiet.title, 'big.sub': T.quiet.sub, 'big.at': T.quiet.at, 'big.left': T.quiet.left, 'foot.title': T.foot.title, 'foot.sub': T.foot.sub, 'card.title': T.card.title, 'card.sub': T.card.sub,
   arrow: T.next.arrow, dist: T.next.dist, exit: T.next.exit, road: T.next.road, arrive: T.next.at, left: T.next.left, flag: T.next.flag };
 const THINGS = { veil: T.G.veil.layers[0], sign: T.sign, 'big.cover': T.quiet.cover, 'big.phone': T.quiet.phone, 'big.bar': T.quiet.bar, 'foot.cover': T.foot.cover, 'foot.phone': T.foot.phone, 'foot.bar': T.foot.bar, card: T.card.glass, 'card.cover': T.card.cover, 'card.phone': T.card.phone, 'card.bar': T.card.bar, plate: T.next.plate };
 const TONES = { ink: '#f4f7fa', soft: '#c6cfd9', dim: '#93a0b0', ice: '#9ad4ff', amber: '#ffb020', red: '#ff5648', green: '#3ddc84', white: '#ffffff', print: '#15191e', frost: '#eaf6ff' };

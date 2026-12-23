@@ -2,7 +2,7 @@
   "id": "meridian_cluster",
   "title": "Meridian",
   "description": "A map-first gauge cluster theme for the X5: the phone's map across the screen, speed and revs on two glass panels, oil and water temperature, the song and the next turn. Needs the cluster renderer and Maps on cluster.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "vendor": "custom",
   "loggingId": "OAMR",
   "iconGlyph": "M",
