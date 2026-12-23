@@ -44,6 +44,7 @@ async function reads(w, ms) {
 const HOLE = '1190,660,260,60', BOX = '640,606,540,114', WIDE = '144,0,1632,656', SMALL = '416,88,1088,480';
 const DRIVE = { theme: true, speed: '30', unit: 'mph', limit: '30', range: '312 mi', cruise: null, oil: ['214°F', 'ink'], water: ['203°F', 'ink'], flake: null, ready: null, outside: ['43°F', 'ink'], date: /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+$/, time: /^1?\d:\d\d$/, hint: null, trip: null, average: null, driving: null,
   'big.title': null, 'big.sub': null, 'foot.title': ['Paper Lanterns', 'ink'], 'foot.sub': ['Mira Holt', 'dim'], arrow: '<turnR>', dist: '400 ft', exit: null, road: 'Harbor Ave', arrive: /^1?\d:\d\d$/, left: /^12 min · 8\.\d mi$/, flag: '<flag>', map: true, shown: true, window: WIDE, made: '1632,656', holes: HOLE, 'dial.lim': 13, 'dial.live': 1, 'dial.grow': 1 };
+const SETTLED = Object.assign({ quiet: (ms) => ms > 1500 }, DRIVE);                       // and the app, which looks about once a second, knows the map's last word
 const NOTHING = { theme: false, holes: '' };
 const METRIC = { unit_speed: 'metric', unit_distance: 'metric', unit_temp: 'metric', unit_fuel: 'metric' };
 const TOOL = Object.assign({}, FRESH); delete TOOL.picture;                              // Maps on cluster as it should be. The car says whether the phone sends a map
@@ -135,7 +136,8 @@ test('map: small at first, in full size later', async () => {
   if (seen[0] !== SMALL + ' with 1088,480' || seen[seen.length - 1] !== WIDE + ' with 1632,656' || seen.indexOf(WIDE + ' with 1088,480') >= 0) throw new Error('windows and pictures: ' + seen.join(' | '));
 });
 test('map: the car stands, and so does the map', async () => {
-  const s = await reads(DRIVE), t = s.quiet; await stays('the map', (x) => x.map && x.window === WIDE && x.page['Phone map'] !== 'Maps on cluster is not running', 14000); const q = (await look()).quiet; if (q < 13000) throw new Error('this proves nothing: Maps on cluster has written its files ' + q + ' ms ago (' + t + ')');
+  await app({ restart: true });                                 // "Waiting for your phone" comes only in the first minute
+  const s = await reads(DRIVE, 9000), t = s.quiet; await stays('the map', (x) => x.map && x.window === WIDE && x.page['Phone map'] !== 'Maps on cluster is not running', 14000); const q = (await look()).quiet; if (q < 13000) throw new Error('this proves nothing: Maps on cluster has written its files ' + q + ' ms ago (' + t + ')');
   await still({ phone: false, map: false, guided: false, turn: null }); await reads({ map: false, hint: 'Waiting for your phone', 'page.Phone map': 'waiting for your phone' }); await stays('the hint', (x) => x.hint === 'Waiting for your phone' && x.page['Phone map'] === 'waiting for your phone', 9000);
 });
 test('map: Maps on cluster breaks down with “showing” as its last word', async () => {
@@ -273,7 +275,7 @@ test('nonsense from the car, in every signal', async () => {
     const from = Date.now(); let why = '';
     try {
       if (failed) await app({ restart: true, gone: [], noScreens: false, panic: false }); failed = false;
-      await cr({ map: TOOL, others: {} }); await car({ set: { us: true, app: 'apple', mode: 'COMFORT', missing: {} } }); await still({}); await set(base); await reads(DRIVE, 12000);
+      await cr({ map: TOOL, others: {} }); await car({ set: { us: true, app: 'apple', mode: 'COMFORT', missing: {} } }); await still({}); await set(base); await reads(SETTLED, 12000);
       const n = (await look()).refused, at = Date.now(); await t.f(); const s = await look(); if (s.refused !== n) why = 'the drawing service refused something';
       const log = (await call('GET', '/log?n=400')).filter((l) => l.at >= at && (l.l === 'error' || l.l === 'warn') && !(t.o.lines && t.o.lines.test(l.s))); if (log.length) why = 'in the log: ' + log.slice(0, 4).map((l) => l.s.slice(0, 300)).join(' | ');
     } catch (e) { why = e.message; }
