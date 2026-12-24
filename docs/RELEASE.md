@@ -4,6 +4,11 @@ A gauge cluster theme for the BMW X5 (G05) with iDrive 7. The phone's map gets m
 
 It runs in one car so far, an X5 xDrive40i. Every version also goes through a test bench, on the Node version the car has.
 
+**New in 0.1.15**
+
+- **Fixed: Meridian could stay away until the car rolled.** A parked car says its speed only when that changes. If the first reading failed at the start, BMW's gauges stayed until you drove off. Now Meridian asks again until it has a speed.
+- **What a start waited for.** Meridian's page on the central display has a new line, "Last start": how long it took from switching the car on until Meridian was on the cluster, and what the time went to.
+
 **New in 0.1.14**
 
 - **Fixed: the welcome and the goodbye could not be seen in the car.** While a door is open, the cluster takes its screen back for about eight seconds and shows BMW's gauges. No app can draw there then, and both lights played in just those seconds. Now the welcome waits until the doors are shut. If somebody else gets in during it, it starts again.

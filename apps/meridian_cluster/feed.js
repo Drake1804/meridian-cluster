@@ -116,6 +116,7 @@ class Feed {
     this.messages = new Messages();
     this.steady = null; this.cruiseUs = null;                // cruise control's own unit, found out by comparing it with the speed
     this.modeSeen = null; this.modeAt = 0; this.ticked = 0;
+    this.sought = { at: -1e9, busy: false };                 // the app's own questions for the speed
     this.gone = {};                                          // since when a value has not come any more that is still in car
     this.off = null; this.vague = false;                     // off: since when the car is switched off with somebody in it. vague: its last word about that was no word
     this.came = false; this.was = null; this.turned = -1e9;  // came: somebody has got in and has not seen the theme yet. was: the car's last word about its state, turned: when that changed
@@ -135,11 +136,12 @@ class Feed {
     };
     const none = () => {};
 
-    watch('speed', V2, '1', { statusCarSpeed2: (v) => {
+    this.heard = first('speed.statusCarSpeed2', (v) => {
       const n = read.kmh(v), t = now();
       if (n !== null && c.kmh !== null && this.at.kmh) this.trip.km += c.kmh * Math.min(1500, t - this.at.kmh) / 3600000;
       this.put('kmh', n); this.at.kmh = t; if (this.o.onSpeed) this.o.onSpeed(n);
-    } }, () => this.put('kmh', null));
+    });
+    watch('speed', V2, '1', { statusCarSpeed2: this.heard }, () => this.put('kmh', null));      // the first one: seek() counts on it
     watch('engine', CDS, '1', {
       statusEngineSpeed2: (v) => { c.rpm = read.rpm(v); this.at.rpm = now(); if (this.o.onRpm) this.o.onRpm(c.rpm); },
       statusEngineTemperature: (v) => { this.put('oil', read.oil(v)); this.put('water', read.water(v)); }
@@ -210,6 +212,7 @@ class Feed {
   ajar() { return this.door.open && mono() - this.door.at < 60000; }
   /* nobody needs to see the gauges at once: it does not roll, and no gear is in */
   standing() { const g = this.car.stage; return this.still() && (this.isOff() || g === null || g === 'P'); }
+  isOn() { const n = this.car.condition; return n !== null ? ON.indexOf(n) >= 0 : this.running() || null; }      // null: nobody has said
   isOff() { const n = this.car.condition; return n !== null && ON.indexOf(n) < 0; }
   still() { const v = this.car.kmh; return v !== null && v < 3; }
   /* the driver has got out. The speed may be asleep by then, but it must not roll */
@@ -231,6 +234,16 @@ class Feed {
   ahead(n) {
     const L = this.car.limit, us = this.classUs !== null ? this.classUs : this.o.metric && this.o.metric() ? false : null; if (n === null || !L || us === null) return null;
     return { value: us === L.us ? n : Math.round(n * (L.us ? 1 / 1.609344 : 1.609344) / 5) * 5, us: L.us };
+  }
+
+  /* The car says its speed only when that changes, and the kit reads it once, when the service comes. If that reading fails, a
+   * parked car would stay without a speed, and BMW's gauges there, until it rolls. So the app asks again, once a second, but
+   * only while it has none: a speed that has stopped coming on the road must not look alive because of an old answer */
+  seek(now) {
+    const c = this.car, q = this.sought, s = this.subs[0], p = s && s.res && s.res.available && s.res.proxy, none = () => c.kmh === null || this.gone.kmh !== undefined;
+    if (!p || !p.getValue || q.busy || now - q.at < 1000 || this.isOff() || !none()) return;
+    q.busy = true; q.at = now;
+    Promise.resolve().then(() => p.getValue('statusCarSpeed2', 3000)).then((v) => { q.busy = false; if (!this.stopped && none()) this.heard(v); }).catch(() => { q.busy = false; });
   }
 
   /* What this drive alone has used, in liters per 100 km: { l, sure }, or null. The trip computer gives an average and a distance
@@ -278,7 +291,7 @@ class Feed {
     if (this.vague && this.isOff() && this.speed() >= 3) { c.condition = null; this.off = null; }     // it drives, so it cannot be off
     if (this.modeSeen !== null && now - this.modeAt > 1200) c.sport = this.modeSeen === 'sport';      // the switch runs through other modes on its way
     if (this.fresh && !keep && c.kmh !== null) this.fresh = false;                                // it drives: too late for a welcome
-    this.classes(now); c.next = this.ahead(this.next.n);
+    this.seek(now); this.classes(now); c.next = this.ahead(this.next.n);
     if (this.next.n !== null && (now > this.next.till || !c.limit || (c.next && c.next.value === c.limit.value))) { this.next.n = null; c.next = null; }      // it is told once: it has come by then, or it was on another road
     if (c.limit && now > this.limitTill) c.limit = null;                                         // an old sign may belong to another road
     // the trip: since the car was started, and again after it stood switched off for a quarter of an hour

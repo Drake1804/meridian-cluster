@@ -83,6 +83,7 @@ const BROADCAST = /TrafficSignRecognition|newCCMessage|volumeChanged/;
 const car = new Car({
   prototype: PROTO, coverDir: COVERS,
   feed: (i, f, v, n) => toApp({ t: 'feed', i, f, v, n: n || '1', b: BROADCAST.test(f) }),
+  hold: (i, f, v, n) => toApp({ t: 'hold', i, f, v, n: n || '1' }),
   picture: (on) => { if (render.map.picture !== on) render.setMap({ picture: on }); }
 });
 setInterval(() => tell('truth', { v: car.truth }), 33);

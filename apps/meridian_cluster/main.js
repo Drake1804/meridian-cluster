@@ -8,6 +8,7 @@
  * drawing service is gone, on "Stop theme" and on the Store's "Stop all". It also leaves the screen to another theme:
  * two at once would cover each other. */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const mgu = require('./kit/mgu');
 const clock = require('./kit/carclock');
@@ -17,6 +18,7 @@ const { Feed } = require('./feed');
 const { Media } = require('./media');
 const { PhoneMap } = require('./phonemap');
 const { Model, UNITS } = require('./model');
+const { Start } = require('./start');
 const { Theme } = require('./theme');
 const { mono } = require('./motion');
 
@@ -24,6 +26,7 @@ const APP = 'meridian_cluster';
 const SOCKET = process.env.HUD_CLUSTER_SOCKET || '/dev/shm/cluster-render/render.sock';
 const COVERS = process.env.MERIDIAN_COVERS || '/var/cache/mediaramdisk/covers';
 const TICK = 100;
+const BORN = mono() - process.uptime() * 1000, UNIT = Math.max(0, os.uptime() - process.uptime());      // when the app itself began, and for how long the head unit had been up by then
 
 function engine(c) {
   const log = c.log, set = (k) => c.settings.get(k), atlas = pack.open(path.join(__dirname, 'art')).json('atlas.json');
@@ -41,6 +44,7 @@ function engine(c) {
   const map = new PhoneMap({ log, live: () => theme !== null && theme.live, drawn: () => (theme ? theme.mapper : { at: 0, there: true }) });
   const model = new Model({ feed, media, set, offset: () => clock.offset(), map: () => map.now(),
     nav: { phone: () => phone, next: () => (turns ? turns.view('route').show : null) } });
+  const began = new Start({ log, app: BORN, unit: UNIT });
   safe('signals', () => feed.start());                       // first in the queue: speed and revs
   setImmediate(() => safe('signals', () => {
     turns = nav.start(c, log, { wanted: () => theme !== null && set('turns') !== 'off', onField: (src, name, v) => {
@@ -59,6 +63,7 @@ function engine(c) {
       const no = theme.quarantine ? 'the cluster renderer has paused it' : !theme.ready ? 'no cluster renderer' : theme.missing ? 'the cluster renderer is too old' : theme.rival ? theme.rival + ' is on the cluster'
         : theme.rival === null && now - theme.readyAt < 1500 ? 'asking who else is on the cluster' : model.why(theme.shown && !theme.dark, theme.lit(now), theme.shown ? '' : theme.trouble);
       if (no !== why) { why = no; log.info(no ? 'theme: hidden, ' + no : 'theme: shown'); }
+      began.tick(now, feed.isOn(), no, theme.shown && theme.there > 0);
       /* The light plays only where the driver can see it, and the cluster takes its screen back while a door is open. So the
        * goodbye comes with the button, the welcome when the doors are shut, and that one again if a door has cut it short */
       if (feed.bye && feed.resting()) { feed.bye = false; if (!no && !feed.ajar() && !feed.messages.on()) theme.leave(now); }
@@ -102,6 +107,7 @@ function engine(c) {
     return [['Theme', held ? ['stopped by "Stop all"', 1] : !theme ? ['stopped', 1] : theme.rival ? [named(theme.rival) + ' is on the cluster: stop it in its own app', 2] : why ? ['BMW\'s gauges are showing: ' + why, 1] : [feed.resting() ? 'on the cluster until you leave the car' : 'on the cluster', 0]], ['Cluster renderer', renderer], ['Phone map', picture],
       ['Speed, revs', [(v === null ? '-' : (v / k).toFixed(1) + unit + ' true, ' + model.speed().n + ' shown') + '     ' + (rpm === null ? '-' : Math.round(rpm) + ' rpm'), v === null ? 2 : 0]],
       ['From the car', [r.got.length + ' of ' + (r.got.length + r.not.length) + ' kinds of values', r.got.length ? 0 : 2]], ['Not seen yet', [r.not.join(', ') || 'nothing is missing', r.not.length ? 1 : 0]],
+      ['Last start', [began.said || 'not seen yet', 0]],
       ['Song, turn, call', [[media.song ? 'song' + (media.found ? ' with cover' : '') : 'no song', next ? 'turn' + (next.kind === 'turn' ? '' : ' (' + next.kind + ')') : 'no turn', media.callState ? 'call: ' + media.callState : 'no call'].join(', '), 0]]];
   }
   async function draw() {
@@ -110,7 +116,7 @@ function engine(c) {
     const t = screen.theme(), cv = screen.canvas(1600, 560).clear(t.bg), ink = t.text || '#ffffff', dim = t.dim || '#8a96a8', tone = [ink, '#e5b83a', '#ff7a66'];
     cv.text('Meridian ' + (c.spec && c.spec.version || ''), 60, 72, 44, ink, { literal: true, font: 'bold' });
     rows().forEach((r, i) => {
-      const s = r[1][0], y = 146 + i * 60, cut = s.length > 118 ? s.lastIndexOf(' ', 118) : -1, two = cut > 0;      // a long line is set smaller, a very long one in two
+      const s = r[1][0], y = 136 + i * 54, cut = s.length > 118 ? s.lastIndexOf(' ', 118) : -1, two = cut > 0;      // a long line is set smaller, a very long one in two
       cv.text(r[0], 60, y, 30, dim, { literal: true });
       (two ? [s.slice(0, cut), s.slice(cut + 1, cut + 119)] : [s.slice(0, 118)]).forEach((l, k) => cv.text(l, 380, two ? y - 16 + k * 30 : y, s.length < 66 ? 32 : 24, tone[r[1][1]], { literal: true }));
     });

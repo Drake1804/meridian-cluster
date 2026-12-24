@@ -145,6 +145,7 @@ node tools/publish.js --dry-run
 | `apps/meridian_cluster/main.js` | the app: starts and stops the theme, its page on the central display |
 | `feed.js`, `media.js`, `messages.js`, `turns.js`, `nav.js` | listen to the car: gauges, song and calls, BMW's messages, turns |
 | `phonemap.js` | whether the phone's map is on the cluster, and how large its picture is |
+| `start.js` | how long a start took, and what it waited for |
 | `model.js` | decides what to show, in plain values |
 | `theme.js`, `shaders.js`, `letters.js`, `motion.js` | draw it on the cluster |
 | `light.js` | the light that welcomes and says goodbye. The cluster gets the whole movement before it begins and plays it by itself |

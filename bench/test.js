@@ -21,6 +21,7 @@ const { backdrop, W: BW, H: BH } = require('../apps/meridian_cluster/backdrop');
 const jpeg = require('../apps/meridian_cluster/jpeg');
 const { Media } = require('../apps/meridian_cluster/media');
 const { Model } = require('../apps/meridian_cluster/model');
+const { Start } = require('../apps/meridian_cluster/start');
 
 const PORT = Number(process.env.BENCH_PORT) || 8079, want = process.argv.slice(2), tests = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const test = (name, f, o) => tests.push({ name, f, o: o || {} });
@@ -492,6 +493,24 @@ test('in: the car’s units still sleep', async () => {
   await still({ kmh: 0, rpm: 650, condition: 8 }); await stays('the theme, its speed not there yet', (s) => s.theme && s.speed === '0', 1700); await car({ set: { missing: {} } }); await stays('the theme, now with a speed', (s) => s.theme, 2500); await still({}); await reads(DRIVE);
   await still(AWAY); await car({ set: { missing: asleep } }); await app({ restart: true }); await wait(2500); await still(SEATED); await reads(EMPTY, 9000); await still({ kmh: 0, rpm: 650, condition: 10 }); await reads(NOTHING, 5000);      // a car that never gives a speed
   await car({ set: { missing: {} } }); await still({}); await reads(DRIVE, 6000);
+});
+test('in: the car does not say that it stands', async () => {      // it says its speed when that changes. A parked one may stay silent until it rolls
+  await car({ set: { shy: { speed: true } } }); await still({ kmh: 0, rpm: 650, gear: 'P' }); await app({ restart: true, noScreens: true }); await reads({ theme: true, speed: '0' }, 6000); await stays('the theme, while it stands', (s) => s.theme && s.speed === '0', 4000);
+  await leave(); await still(SEATED); await reads(PARKED, 9000); await still({ kmh: 0, rpm: 650, gear: 'P' }); await stays('the theme, with the engine on', (s) => s.theme && s.speed === '0', 6000);
+  await car({ go: { kmh: 45, rpm: 1650, gear: 'D3' } }); await reads({ theme: true, speed: '30' }); await car({ set: { shy: {} } }); await still({}); await app({ restart: true, noScreens: false }); await reads(DRIVE, 9000);
+});
+test('in: it asks for a speed only while it has none', async () => {
+  let n = 0; const f = new Feed({ log: { info() {} }, signals: {}, cruise: {} }), asks = async (o) => { n = 0; f.sought.at = -1e9; f.gone = {}; Object.assign(f.car, o); f.tick(); await wait(10); return n; }; f.heard = () => {}; f.subs = [{ key: 'speed', clear() {}, res: { available: true, proxy: { getValue: () => { n++; return Promise.resolve({}); } } } }];
+  f.at.kmh = 0; for (const [o, want, what] of [[{ kmh: 100, condition: 10 }, 0, 'silent on the road: an old answer must not bring it back'], [{ kmh: 0, condition: 10 }, 0, 'it stands'], [{ kmh: null, condition: 10 }, 1, 'on, and no speed'], [{ kmh: null, condition: null }, 1, 'no word about the car'], [{ kmh: null, condition: 5 }, 0, 'switched off'], [{ kmh: null, condition: 3 }, 0, 'nobody in it']]) { const got = await asks(o); if (got !== want) throw new Error(what + ': asked ' + got + ' times'); }
+});
+test('in: what a start waited for', async () => {
+  const run = (o, steps) => { const said = [], s = new Start(Object.assign({ log: { info: (l) => said.push(l) } }, o)); let t = 0; steps.forEach((x) => { for (const end = t + x[0]; t < end; t += 100) s.tick(t, x[1], x[2], x[3]); }); return said.join(' | '); }, OFF = 'the car is off', NO = 'no speed from the car';
+  const all = [[{ app: -5000, unit: 9000 }, [[3000, false, OFF, false], [25000, true, NO, false], [900, true, '', false], [9000, true, '', true]], 'start: 26 s: no speed from the car 25 s, the cluster 0.9 s'],
+    [{ app: -2500, unit: 21 }, [[1000, null, 'no cluster renderer', false], [500, true, 'no cluster renderer', false], [3000, true, '', true]], 'start: 25 s: the head unit 21 s, the app\'s own start 3.5 s, no cluster renderer 0.5 s'],
+    [{ app: -5000, unit: 9000 }, [[2000, false, '', true], [3000, true, '', true], [2000, false, OFF, false], [1000, true, NO, false], [1000, true, '', true]], 'start: already there when the car was switched on | start: 1.0 s: no speed from the car 1.0 s'],
+    [{ app: -5000, unit: 9000 }, [[1000, false, OFF, false], [700000, true, 'only in Sport', false], [1000, true, '', true]], '']];
+  all.forEach((a) => { const s = run(a[0], a[1]); if (s !== a[2]) throw new Error('says "' + s + '", should say "' + a[2] + '"'); });
+  await still(AWAY); await car({ set: { missing: { speed: true } } }); await app({ restart: true }); await wait(2500); await still({ kmh: 0, rpm: 0, condition: 10, gear: 'P' }); await wait(2000); await car({ set: { missing: {} } }); await reads({ theme: true, 'page.Last start': /^\d\.\d s: no speed from the car \d\.\d s/ }, 9000); await still({}); await reads(DRIVE);
 });
 test('in: the head unit starts with somebody in the car', async () => { await still(SEATED); await app({ restart: true, noScreens: true }); await reads(PARKED, 9000); await still({}); await app({ restart: true, noScreens: false }); await reads(DRIVE, 9000); });
 test('in: the cluster is not lit yet', async () => {

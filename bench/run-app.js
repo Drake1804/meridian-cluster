@@ -32,7 +32,7 @@ hu.ctx.canvas = (w, h) => {
 };
 
 /* the car's side of the signals */
-const last = {}, gone = (process.env.BMW_GONE || '').split(',').filter(Boolean), down = {}, watched = {};
+const last = {}, held = {}, gone = (process.env.BMW_GONE || '').split(',').filter(Boolean), down = {}, watched = {};
 const cars = require('../tools/car-services.json'), asks = JSON.parse(fs.readFileSync(path.join(stage, 'source', 'manifest.json'), 'utf8')).proxies, list = (x) => (x === undefined ? [] : [].concat(x));
 /* why the car does not connect the app to this instance of a service, or '' */
 function barred(iface, inst) {
@@ -51,9 +51,13 @@ S.watch = (iface, inst, handlers, own, ...rest) => {
   });
   return watch(iface, inst, mine, own, ...rest).then((res) => {
     (watched[iface] = watched[iface] || []).push(res);
+    res.proxy = { getValue: (f) => new Promise((ok, no) => setTimeout(() => {               // the car asked for a value of its own
+      const k = iface + ' ' + inst, v = [held[k], last[k]].filter((x) => x && x[f] !== undefined)[0]; if (v && !down[iface]) ok(v[f]); else no(new Error('timeout'));
+    }, 20)) };
     setTimeout(() => {
       if (down[iface]) return;
       const L = last[iface + ' ' + inst] || {};
+      if (held[iface + ' ' + inst]) res.available = true;
       Object.keys(L).forEach((f) => { if (mine[f]) { res.available = true; try { mine[f](L[f]); } catch (e) { log.warn(iface + '.' + f + ': ' + e); } } });
     }, 60);
     return res;
@@ -82,9 +86,10 @@ hu.settings.onChange(settings);
 
 process.on('message', (m) => {
   if (m.t === 'feed') {
-    if (!m.b) { const k = m.i + ' ' + m.n; (last[k] = last[k] || {})[m.f] = m.v; }           // b: a broadcast, which the car does not repeat
+    if (!m.b) { const k = m.i + ' ' + m.n; (last[k] = last[k] || {})[m.f] = m.v; if (held[k]) delete held[k][m.f]; } else { const k = m.i + ' ' + (m.n || '1'); (held[k] = held[k] || {})[m.f] = m.v; }           // b: a broadcast, which the car does not repeat
     if (!down[m.i]) { speaks = m.n || ''; hu.feed(m.i, m.f, m.v); speaks = ''; }
-  } else if (m.t === 'reply') { const f = waiting[m.id]; delete waiting[m.id]; if (f) f(m.v); }
+  } else if (m.t === 'hold') { const k = m.i + ' ' + m.n; (held[k] = held[k] || {})[m.f] = m.v; if (last[k]) delete last[k][m.f]; (watched[m.i] || []).forEach((r) => { r.available = !down[m.i]; }); }      // the reading at the start has failed: it is there, and nobody has said it
+  else if (m.t === 'reply') { const f = waiting[m.id]; delete waiting[m.id]; if (f) f(m.v); }
   else if (m.t === 'down') { down[m.i] = m.on; (watched[m.i] || []).forEach((r) => { r.available = !m.on; }); }
   else if (m.t === 'set') press(m.k, m.v);
   else if (m.t === 'click') hu.ui.comp(m.id).emit('action', {});

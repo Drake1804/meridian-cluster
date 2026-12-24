@@ -2,7 +2,7 @@
 /* car.js - the pretend car. It drives the prototype's simulation (or holds a still state) and sends what the real car
  * would send: raw signal values, in the car's own scaling, at about the car's own rates, and only when they change.
  *
- *   const car = new Car({ feed, down, coverDir, prototype, picture });
+ *   const car = new Car({ feed, hold, down, coverDir, prototype, picture });      hold: like feed, for a value the car has and does not say
  *   car.scene('city'); car.event('call'); car.hold({ oil: 128 }); car.still({ ... });
  *   car.truth      what is really going on, in plain units: the page draws the prototype from it
  *   car.query()    the answer to the phone's turn list (queryContent) */
@@ -29,7 +29,7 @@ class Car {
     const w = {}, ctx = vm.createContext({ window: w, Math, Float32Array, Uint8Array, Array, Object, String, Number, console, performance: { now: () => Date.now() } });
     ['map.js', 'sim.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(o.prototype, 'js', f), 'utf8'), ctx));
     this.w = w; this.map = new w.PhoneMap({ getContext: () => null }); this.sim = new w.Sim(this.map);
-    this.us = true; this.mode = 'COMFORT'; this.app = 'apple'; this.frozen = null; this.running = true; this.missing = {}; this.songId = 0; this.own = { tires: WANT.slice(), open: [], volume: 14 };      // own: what the simulation does not have
+    this.us = true; this.mode = 'COMFORT'; this.app = 'apple'; this.frozen = null; this.running = true; this.missing = {}; this.shy = {}; this.songId = 0; this.own = { tires: WANT.slice(), open: [], volume: 14 };      // own: what the simulation does not have
     this.truth = {};
     this.scene('city');
     this.last = Date.now();
@@ -45,7 +45,7 @@ class Car {
   still(t) { const id = this.sent.songId; this.frozen = Object.assign({}, STILL, t); this.resend(); this.sent.songId = id; }      // the head unit writes a cover once per song
   go(t) { if (this.frozen) Object.assign(this.frozen, t); }                      // from still to moving: only what is new goes to the app
   resend() { this.sent = {}; this.due = {}; }
-  set(o) { if (o.us !== undefined) this.us = o.us; if (o.mode) this.mode = o.mode; if (o.app) this.app = o.app; if (o.running !== undefined) this.running = o.running; if (o.missing) { this.missing = o.missing; this.resend(); } }
+  set(o) { if (o.us !== undefined) this.us = o.us; if (o.mode) this.mode = o.mode; if (o.app) this.app = o.app; if (o.running !== undefined) this.running = o.running; if (o.missing) { this.missing = o.missing; this.resend(); } if (o.shy) { this.shy = o.shy; this.resend(); } }
 
   step() {
     const now = Date.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
@@ -72,8 +72,8 @@ class Car {
     if (this.missing[key] || (this.due[key] || 0) > now) return;
     const s = JSON.stringify(value);
     if (this.sent[key] === s) return;
-    this.sent[key] = s; this.due[key] = now + every;
-    this.feed(iface, field, value, inst);
+    const first = this.sent[key] === undefined; this.sent[key] = s; this.due[key] = now + every;
+    (this.shy[key] && first ? this.o.hold : this.feed)(iface, field, value, inst);           // shy: it has the value and says it only when it changes, or when asked
   }
 
   signals(now) {
